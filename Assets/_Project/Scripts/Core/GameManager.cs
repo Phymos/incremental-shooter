@@ -120,6 +120,17 @@ namespace IncrementalShooter.Core
             if (loadedState == null) return;
             _economyState = loadedState;
             _economyController = new EconomyController(_balanceData, _economyState);
+
+            if (_currentTarget != null)
+            {
+                _currentTarget.InitializeHealth();
+            }
+
+            var turretManager = FindFirstObjectByType<TurretManager>();
+            if (turretManager != null)
+            {
+                turretManager.RefreshActiveTurrets();
+            }
         }
     }
 }

@@ -90,6 +90,11 @@ namespace IncrementalShooter.Core
         /// </summary>
         public bool ExecutePrestige()
         {
+            if (PrestigeManager.Instance != null)
+            {
+                return PrestigeManager.Instance.ExecutePrestige();
+            }
+
             if (GameManager.Instance == null || GameManager.Instance.Economy == null) return false;
             return GameManager.Instance.Economy.TryPrestige();
         }
