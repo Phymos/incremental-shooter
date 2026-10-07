@@ -38,7 +38,34 @@ namespace IncrementalShooter.UI
         [SerializeField] private Button _prestigeBtn;
         [SerializeField] private TMP_Text _prestigeBtnText;
 
+        [Header("── Bildirim / İpucu ──")]
+        [SerializeField] private TMP_Text _notificationText;
+
         private float _pollTimer;
+        private Coroutine _notifCoroutine;
+
+        public static void ShowNotification(string message)
+        {
+            var hud = FindFirstObjectByType<InGameHUD>();
+            if (hud != null) hud.DisplayNotification(message);
+        }
+
+        public void DisplayNotification(string message)
+        {
+            if (_notificationText == null) return;
+            _notificationText.text = message;
+            _notificationText.gameObject.SetActive(true);
+
+            if (_notifCoroutine != null) StopCoroutine(_notifCoroutine);
+            _notifCoroutine = StartCoroutine(HideNotificationRoutine(2.5f));
+        }
+
+        private System.Collections.IEnumerator HideNotificationRoutine(float delay)
+        {
+            yield return new WaitForSeconds(delay);
+            if (_notificationText != null) _notificationText.gameObject.SetActive(false);
+            _notifCoroutine = null;
+        }
 
         private void Start()
         {
@@ -186,8 +213,15 @@ namespace IncrementalShooter.UI
 
         private void OnBuyTurretClicked()
         {
-            UpgradeManager.Instance?.BuyTurret();
-            RefreshUI();
+            if (ShopTerminal.Instance != null && ShopTerminal.Instance.IsOpen)
+            {
+                ShopTerminal.Instance.CloseShop();
+            }
+
+            if (Combat.TurretPlacementSystem.Instance != null)
+            {
+                Combat.TurretPlacementSystem.Instance.StartPlacement();
+            }
         }
 
         private void OnTurretDpsClicked()

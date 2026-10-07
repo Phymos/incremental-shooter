@@ -119,6 +119,8 @@ namespace IncrementalShooter.Combat
             }
         }
 
+        private float _canPlaceAfterTime = 0f;
+
         public void StartPlacement()
         {
             if (GameManager.Instance == null || GameManager.Instance.Economy == null) return;
@@ -127,21 +129,26 @@ namespace IncrementalShooter.Combat
             bool maxTurrets = GameManager.Instance.EconomyState.turretsOwned >= GameManager.Instance.Balance.maxTurrets;
             if (maxTurrets)
             {
-                UnityEngine.Debug.LogWarning("[TurretPlacement] Maksimum taret sayısına ulaşıldı!");
+                UI.InGameHUD.ShowNotification("Maksimum Taret Sayısına Ulaşıldı!");
                 return;
             }
 
-            if (!GameManager.Instance.Economy.CanAfford(GameManager.Instance.Economy.GetTurretBuyCost()))
+            double cost = GameManager.Instance.Economy.GetTurretBuyCost();
+            if (!GameManager.Instance.Economy.CanAfford(cost))
             {
-                UnityEngine.Debug.LogWarning("[TurretPlacement] Yetersiz altın!");
+                UI.InGameHUD.ShowNotification($"Yetersiz Altın! (Gereken: {NumberFormatter.FormatCost(cost)})");
                 return;
             }
 
             _isPlacing = true;
+            // Dükkan butonuna tıklandığı an aynı karenin taret dikmesini engelleyen debounce koruması
+            _canPlaceAfterTime = Time.time + 0.35f;
+
             if (_ghostObject != null) _ghostObject.SetActive(true);
             if (_playerWeapon != null) _playerWeapon.IsFiringBlocked = true;
 
             OnPlacementModeChanged?.Invoke(true);
+            UI.InGameHUD.ShowNotification("Taret Yerleştirme Modu (Sol Tık: Yerleştir | Sağ Tık/ESC: İptal)");
         }
 
         public void CancelPlacement()
@@ -160,10 +167,10 @@ namespace IncrementalShooter.Combat
 
             Ray ray = _mainCamera.ViewportPointToRay(new Vector3(0.5f, 0.5f, 0f));
 
-            if (Physics.Raycast(ray, out RaycastHit hit, _maxPlacementDistance, _groundLayer))
+            if (Physics.Raycast(ray, out RaycastHit hit, _maxPlacementDistance, _groundLayer, QueryTriggerInteraction.Ignore))
             {
                 _currentPlacementPos = hit.point;
-                _isValidPosition = CheckPlacementValidity(_currentPlacementPos);
+                _isValidPosition = CheckPlacementValidity(_currentPlacementPos, hit.normal, hit.collider.gameObject);
 
                 if (_ghostObject != null)
                 {
@@ -191,17 +198,23 @@ namespace IncrementalShooter.Combat
             }
         }
 
-        private bool CheckPlacementValidity(Vector3 position)
+        private bool CheckPlacementValidity(Vector3 position, Vector3 hitNormal, GameObject hitObject)
         {
-            // Yakında başka engel veya monolit var mı kontrol et
+            // 1. Eğim Kontrolü: Yalnızca yukarı bakan düz zeminlere konulabilir (Duvar veya tavan yasak)
+            if (hitNormal.y < 0.7f) return false;
+
+            // 2. Dükkan tezgahı veya terminali üzerine konulamaz!
+            if (hitObject != null && hitObject.GetComponentInParent<UI.ShopTerminal>() != null) return false;
+
+            // 3. Yakında başka engel, taret veya monolit var mı kontrol et
             Collider[] colliders = Physics.OverlapSphere(position + Vector3.up * 0.4f, _collisionCheckRadius);
             for (int i = 0; i < colliders.Length; i++)
             {
-                // Zemin hariç başka bir taret veya monolit varsa geçersiz
                 if (!colliders[i].isTrigger && colliders[i].gameObject != _ghostObject)
                 {
                     if (colliders[i].GetComponentInParent<TurretController>() != null ||
-                        colliders[i].GetComponentInParent<TargetCore>() != null)
+                        colliders[i].GetComponentInParent<TargetCore>() != null ||
+                        colliders[i].GetComponentInParent<UI.ShopTerminal>() != null)
                     {
                         return false;
                     }
@@ -228,13 +241,11 @@ namespace IncrementalShooter.Combat
 
         private void HandlePlacementInput()
         {
-            bool placeTriggered = false;
             bool cancelTriggered = false;
 
 #if ENABLE_INPUT_SYSTEM
             if (Mouse.current != null)
             {
-                placeTriggered = Mouse.current.leftButton.wasPressedThisFrame;
                 cancelTriggered = Mouse.current.rightButton.wasPressedThisFrame;
             }
             if (Keyboard.current != null && Keyboard.current.escapeKey.wasPressedThisFrame)
@@ -242,7 +253,6 @@ namespace IncrementalShooter.Combat
                 cancelTriggered = true;
             }
 #else
-            placeTriggered = Input.GetMouseButtonDown(0);
             cancelTriggered = Input.GetMouseButtonDown(1) || Input.GetKeyDown(KeyCode.Escape);
 #endif
 
@@ -251,6 +261,19 @@ namespace IncrementalShooter.Combat
                 CancelPlacement();
                 return;
             }
+
+            // Tıklama gecikmesi (Debounce): Dükkan butonuna tıklandığı ilk anda hemen taret dikmesini engelle
+            if (Time.time < _canPlaceAfterTime) return;
+
+            bool placeTriggered = false;
+#if ENABLE_INPUT_SYSTEM
+            if (Mouse.current != null)
+            {
+                placeTriggered = Mouse.current.leftButton.wasPressedThisFrame;
+            }
+#else
+            placeTriggered = Input.GetMouseButtonDown(0);
+#endif
 
             if (placeTriggered && _isValidPosition)
             {
@@ -275,6 +298,10 @@ namespace IncrementalShooter.Combat
             TurretController newTurret = Instantiate(_turretPrefab, _currentPlacementPos, spawnRot);
 
             OnTurretPlaced?.Invoke(newTurret);
+            UI.InGameHUD.ShowNotification("Taret Başarıyla Kuruldu!");
+
+            // Ardışık yerleştirmeyi hemen tetikleme (Debounce)
+            _canPlaceAfterTime = Time.time + 0.3f;
 
             // Başka taret alabiliyorsa yerleştirmeye devam etsin mi yoksa çıksın mı?
             if (GameManager.Instance.Economy.CanAfford(GameManager.Instance.Economy.GetTurretBuyCost()) &&

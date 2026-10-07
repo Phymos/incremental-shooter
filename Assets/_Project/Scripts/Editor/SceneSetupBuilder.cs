@@ -682,17 +682,15 @@ namespace IncrementalShooter.Editor
             // Kapatma butonu
             var (btnClose, _) = CreateUIButton(shopPanel.transform, "Btn_CloseShop", "[X] Kapat (E veya ESC)", new Vector2(0f, -245f), new Vector2(420f, 45f), new Color(0.35f, 0.35f, 0.4f));
 
-            // Buton tıklamasıyla taret yerleştirme başlatılsın
-            btnTurret.onClick.AddListener(() =>
-            {
-                shopTerminal.CloseShop();
-                TurretPlacementSystem.Instance?.StartPlacement();
-            });
-
             btnClose.onClick.AddListener(() =>
             {
                 shopTerminal.CloseShop();
             });
+
+            // Ekran bildirim metni (Yetersiz altın, mod aktif vb.)
+            TMP_Text notifText = CreateUIText(canvasObj.transform, "NotificationText", "", 24f, TextAlignmentOptions.Center, new Vector2(0f, -80f), new Vector2(700f, 45f));
+            notifText.color = new Color(1f, 0.85f, 0.2f);
+            notifText.gameObject.SetActive(false);
 
             shopPanel.SetActive(false);
 
@@ -725,6 +723,8 @@ namespace IncrementalShooter.Editor
 
             hudSo.FindProperty("_prestigeBtn").objectReferenceValue = btnPrest;
             hudSo.FindProperty("_prestigeBtnText").objectReferenceValue = txtPrest;
+
+            hudSo.FindProperty("_notificationText").objectReferenceValue = notifText;
 
             hudSo.ApplyModifiedProperties();
         }
