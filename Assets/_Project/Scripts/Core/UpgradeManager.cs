@@ -100,6 +100,34 @@ namespace IncrementalShooter.Core
         }
 
         // =====================================================================
+        //  IGTAP / KLON & HAREKET GELİŞTİRMELERİ
+        // =====================================================================
+
+        public bool BuyClone()
+        {
+            if (GameManager.Instance == null || GameManager.Instance.Economy == null) return false;
+            return GameManager.Instance.Economy.TryBuyClone();
+        }
+
+        public bool UpgradePlayerSpeed()
+        {
+            if (GameManager.Instance == null || GameManager.Instance.Economy == null) return false;
+            return GameManager.Instance.Economy.TryUpgradeSpeed();
+        }
+
+        public bool UnlockDoubleJump()
+        {
+            if (GameManager.Instance == null || GameManager.Instance.Economy == null) return false;
+            return GameManager.Instance.Economy.TryUnlockDoubleJump();
+        }
+
+        public bool UpgradeCloneYield()
+        {
+            if (GameManager.Instance == null || GameManager.Instance.Economy == null) return false;
+            return GameManager.Instance.Economy.TryUpgradeCloneYield();
+        }
+
+        // =====================================================================
         //  MALİYET & DURUM SORGULARI (UI Text / Buton Interactivity için)
         // =====================================================================
 
@@ -111,6 +139,43 @@ namespace IncrementalShooter.Core
 
         public bool CanAffordClickUpgrade()
             => GameManager.Instance?.Economy?.CanAfford(GetClickUpgradeCost()) ?? false;
+
+        public double GetCloneBuyCost()
+            => GameManager.Instance?.Economy?.GetCloneBuyCost() ?? 0;
+
+        public string GetCloneBuyCostFormatted()
+            => NumberFormatter.FormatCost(GetCloneBuyCost());
+
+        public bool CanAffordCloneBuy()
+            => GameManager.Instance?.Economy?.CanAfford(GetCloneBuyCost()) ?? false;
+
+        public double GetSpeedUpgradeCost()
+            => GameManager.Instance?.Economy?.GetSpeedUpgradeCost() ?? 0;
+
+        public string GetSpeedUpgradeCostFormatted()
+            => NumberFormatter.FormatCost(GetSpeedUpgradeCost());
+
+        public bool CanAffordSpeedUpgrade()
+            => GameManager.Instance?.Economy?.CanAfford(GetSpeedUpgradeCost()) ?? false;
+
+        public double GetDoubleJumpCost()
+            => GameManager.Instance?.Economy?.GetDoubleJumpCost() ?? 0;
+
+        public string GetDoubleJumpCostFormatted()
+            => NumberFormatter.FormatCost(GetDoubleJumpCost());
+
+        public bool CanAffordDoubleJump()
+            => !(GameManager.Instance?.EconomyState?.doubleJumpUnlocked ?? true) &&
+               (GameManager.Instance?.Economy?.CanAfford(GetDoubleJumpCost()) ?? false);
+
+        public double GetCloneYieldCost()
+            => GameManager.Instance?.Economy?.GetCloneYieldCost() ?? 0;
+
+        public string GetCloneYieldCostFormatted()
+            => NumberFormatter.FormatCost(GetCloneYieldCost());
+
+        public bool CanAffordCloneYield()
+            => GameManager.Instance?.Economy?.CanAfford(GetCloneYieldCost()) ?? false;
 
         public double GetTurretBuyCost()
             => GameManager.Instance?.Economy?.GetTurretBuyCost() ?? 0;
@@ -150,5 +215,23 @@ namespace IncrementalShooter.Core
 
         public int TurretUpgradeLevel
             => GameManager.Instance?.EconomyState?.turretUpgradeLevel ?? 0;
+
+        public int CloneCount
+            => GameManager.Instance?.EconomyState?.cloneCount ?? 1;
+
+        public float BestClearTime
+            => GameManager.Instance?.EconomyState?.bestClearTime ?? 0f;
+
+        public bool IsDoubleJumpUnlocked
+            => GameManager.Instance?.EconomyState?.doubleJumpUnlocked ?? false;
+
+        public int SpeedUpgradeLevel
+            => GameManager.Instance?.EconomyState?.speedUpgradeLevel ?? 0;
+
+        public int CloneYieldLevel
+            => GameManager.Instance?.EconomyState?.cloneYieldLevel ?? 0;
+
+        public double PassiveIncomePerSec
+            => GameManager.Instance?.Economy?.GetPassiveIncomePerSecond() ?? 0.0;
     }
 }

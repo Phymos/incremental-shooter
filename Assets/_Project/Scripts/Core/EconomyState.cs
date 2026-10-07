@@ -32,10 +32,18 @@ namespace IncrementalShooter.Core
         // ── Prestige ──
         public int prestigeCount;
 
+        // ── IGTAP / Speedrun & Klon Sistemi ──
+        public int cloneCount = 1;              // Aktif çalışan klon sayısı (başlangıç: 1)
+        public float bestClearTime = 0f;        // En iyi bitiriş süresi (0f = henüz rekor yok)
+        public int speedUpgradeLevel = 0;       // Oyuncu koşu hızı seviyesi
+        public bool doubleJumpUnlocked = false; // Çift zıplama yeteneği açık mı?
+        public int cloneYieldLevel = 0;         // Klon tur başına altın çarpanı seviyesi
+
         // ── İstatistikler ──
         public double totalDamageDealt;
         public double totalGoldEarned;
         public int    totalTargetsDestroyed;
+        public int    totalSpeedrunsCompleted;
         public double totalPlayTimeSeconds;
 
         /// <summary>Tamamen sıfırlanmış varsayılan durum.</summary>

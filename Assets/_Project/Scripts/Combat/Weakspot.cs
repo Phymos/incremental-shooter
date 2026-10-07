@@ -17,35 +17,41 @@ namespace IncrementalShooter.Combat
         [Tooltip("Bu noktaya yapılan vuruşların hasar çarpanı.")]
         [SerializeField] [Min(1.1f)] private float _damageMultiplier = 2.5f;
 
-        [Tooltip("Üst veya ana TargetCore referansı (boş bırakılırsa parent'ta aranır).")]
-        [SerializeField] private TargetCore _targetCore;
+        private IDamageable _parentTarget;
 
         public float DamageMultiplier => _damageMultiplier;
-        public bool IsAlive => _targetCore != null && _targetCore.IsAlive;
+        public bool IsAlive => _parentTarget != null && _parentTarget.IsAlive;
         public Transform Transform => transform;
 
         private void Awake()
         {
-            if (_targetCore == null)
+            if (_targetCore != null)
             {
-                _targetCore = GetComponentInParent<TargetCore>();
+                _parentTarget = _targetCore;
             }
-
-            if (_targetCore == null)
+            else
             {
-                UnityEngine.Debug.LogError($"[Weakspot] {gameObject.name} üzerinde parent TargetCore bulunamadı!", this);
+                var damageables = GetComponentsInParent<IDamageable>();
+                foreach (var d in damageables)
+                {
+                    if (d != (IDamageable)this)
+                    {
+                        _parentTarget = d;
+                        break;
+                    }
+                }
             }
         }
 
         public void TakeDamage(DamageInfo damageInfo)
         {
-            if (_targetCore == null || !_targetCore.IsAlive) return;
+            if (_parentTarget == null || !_parentTarget.IsAlive) return;
 
             // Zayıf nokta çarpanını ekle ve IsWeakspot bayrağını işaretle
             damageInfo.Amount *= _damageMultiplier;
             damageInfo.IsWeakspot = true;
 
-            _targetCore.TakeDamage(damageInfo);
+            _parentTarget.TakeDamage(damageInfo);
         }
     }
 }

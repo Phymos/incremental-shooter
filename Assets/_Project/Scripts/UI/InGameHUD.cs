@@ -1,15 +1,16 @@
 // ─────────────────────────────────────────────────────────────────────────────
-// InGameHUD.cs  –  Kullanıcı Arayüzü (HUD & Yükseltme Kontrolleri)
+// InGameHUD.cs  –  Kullanıcı Arayüzü (HUD & Speedrun / Klon Kontrolleri)
 // ─────────────────────────────────────────────────────────────────────────────
-// Altın, can barı, seviye, DPS ve yükseltme butonlarını yönetir.
-// Update polling yerine olay tabanlı (Event-driven) çalışarak sıfır gecikme sağlar.
+// Altın, en iyi rekor, aktif klonlar, anlık koşu süresi ve geliştirme dükkanını yönetir.
+// New Input System ile tam uyumludur.
 // ─────────────────────────────────────────────────────────────────────────────
 
+using System.Collections;
 using UnityEngine;
 using UnityEngine.UI;
 using TMPro;
 using IncrementalShooter.Core;
-using IncrementalShooter.Combat;
+using IncrementalShooter.Speedrun;
 using IncrementalShooter.Utility;
 
 namespace IncrementalShooter.UI
@@ -18,27 +19,42 @@ namespace IncrementalShooter.UI
     {
         [Header("── İstatistik & Durum Metinleri ──")]
         [SerializeField] private TMP_Text _goldText;
-        [SerializeField] private TMP_Text _levelText;
-        [SerializeField] private TMP_Text _healthText;
-        [SerializeField] private Slider _healthSlider;
+        [SerializeField] private TMP_Text _bestTimeText;
+        [SerializeField] private TMP_Text _clonesInfoText;
         [SerializeField] private TMP_Text _dpsText;
         [SerializeField] private TMP_Text _clickDamageText;
         [SerializeField] private TMP_Text _prestigeText;
+
+        [Header("── Can Barı (Monolit Hedef Varsa) ──")]
+        [SerializeField] private TMP_Text _healthText;
+        [SerializeField] private Slider _healthSlider;
+
+        [Header("── Anlık Koşu / Speedrun Göstergeleri ──")]
+        [SerializeField] private GameObject _speedrunLivePanel;
+        [SerializeField] private TMP_Text _liveTimerText;
+        [SerializeField] private TMP_Text _remainingTargetsText;
+        [SerializeField] private TMP_Text _speedrunPromptText;
 
         [Header("── Yükseltme Butonları & Etiketleri ──")]
         [SerializeField] private Button _clickUpgradeBtn;
         [SerializeField] private TMP_Text _clickUpgradeText;
 
-        [SerializeField] private Button _buyTurretBtn;
-        [SerializeField] private TMP_Text _buyTurretText;
+        [SerializeField] private Button _buyCloneBtn;
+        [SerializeField] private TMP_Text _buyCloneText;
 
-        [SerializeField] private Button _turretDpsBtn;
-        [SerializeField] private TMP_Text _turretDpsText;
+        [SerializeField] private Button _upgradeSpeedBtn;
+        [SerializeField] private TMP_Text _upgradeSpeedText;
+
+        [SerializeField] private Button _doubleJumpBtn;
+        [SerializeField] private TMP_Text _doubleJumpText;
+
+        [SerializeField] private Button _cloneYieldBtn;
+        [SerializeField] private TMP_Text _cloneYieldText;
 
         [SerializeField] private Button _prestigeBtn;
         [SerializeField] private TMP_Text _prestigeBtnText;
 
-        [Header("── Bildirim / İpucu ──")]
+        [Header("── Bildirim / Toast ──")]
         [SerializeField] private TMP_Text _notificationText;
 
         private float _pollTimer;
@@ -57,10 +73,10 @@ namespace IncrementalShooter.UI
             _notificationText.gameObject.SetActive(true);
 
             if (_notifCoroutine != null) StopCoroutine(_notifCoroutine);
-            _notifCoroutine = StartCoroutine(HideNotificationRoutine(2.5f));
+            _notifCoroutine = StartCoroutine(HideNotificationRoutine(3.0f));
         }
 
-        private System.Collections.IEnumerator HideNotificationRoutine(float delay)
+        private IEnumerator HideNotificationRoutine(float delay)
         {
             yield return new WaitForSeconds(delay);
             if (_notificationText != null) _notificationText.gameObject.SetActive(false);
@@ -71,6 +87,7 @@ namespace IncrementalShooter.UI
         {
             RegisterButtonCallbacks();
             HookEvents();
+            HookSpeedrunRoom();
             RefreshAll();
         }
 
@@ -86,17 +103,12 @@ namespace IncrementalShooter.UI
 
         private void RegisterButtonCallbacks()
         {
-            if (_clickUpgradeBtn != null)
-                _clickUpgradeBtn.onClick.AddListener(OnClickUpgradeClicked);
-
-            if (_buyTurretBtn != null)
-                _buyTurretBtn.onClick.AddListener(OnBuyTurretClicked);
-
-            if (_turretDpsBtn != null)
-                _turretDpsBtn.onClick.AddListener(OnTurretDpsClicked);
-
-            if (_prestigeBtn != null)
-                _prestigeBtn.onClick.AddListener(OnPrestigeClicked);
+            if (_clickUpgradeBtn != null) _clickUpgradeBtn.onClick.AddListener(OnClickUpgradeClicked);
+            if (_buyCloneBtn != null) _buyCloneBtn.onClick.AddListener(OnBuyCloneClicked);
+            if (_upgradeSpeedBtn != null) _upgradeSpeedBtn.onClick.AddListener(OnUpgradeSpeedClicked);
+            if (_doubleJumpBtn != null) _doubleJumpBtn.onClick.AddListener(OnDoubleJumpClicked);
+            if (_cloneYieldBtn != null) _cloneYieldBtn.onClick.AddListener(OnCloneYieldClicked);
+            if (_prestigeBtn != null) _prestigeBtn.onClick.AddListener(OnPrestigeClicked);
         }
 
         private void HookEvents()
@@ -104,39 +116,54 @@ namespace IncrementalShooter.UI
             if (GameManager.Instance != null && GameManager.Instance.Economy != null)
             {
                 GameManager.Instance.Economy.OnGoldChanged += _ => RefreshUI();
-                GameManager.Instance.Economy.OnTargetLevelUp += _ => RefreshUI();
                 GameManager.Instance.Economy.OnUpgradePurchased += (_, __) => RefreshUI();
+                GameManager.Instance.Economy.OnBestTimeUpdated += _ => RefreshUI();
                 GameManager.Instance.Economy.OnPrestigeActivated += _ => RefreshUI();
-            }
-
-            var target = FindFirstObjectByType<TargetCore>();
-            if (target != null)
-            {
-                target.OnHealthChanged += HandleHealthChanged;
             }
         }
 
-        private void HandleHealthChanged(double current, double max, float ratio)
+        private void HookSpeedrunRoom()
         {
-            if (_healthSlider != null)
+            var room = SpeedrunRoomController.Instance ?? FindFirstObjectByType<SpeedrunRoomController>();
+            if (room != null)
             {
-                _healthSlider.value = ratio;
+                room.OnRoomStateChanged += HandleRoomStateChanged;
+                room.OnRunTimerUpdated += HandleRunTimerUpdated;
+                room.OnTargetsCountUpdated += HandleTargetsCountUpdated;
+            }
+        }
+
+        private void HandleRoomStateChanged(RoomState state)
+        {
+            if (_speedrunLivePanel != null)
+            {
+                _speedrunLivePanel.SetActive(state == RoomState.Running);
             }
 
-            if (_healthText != null)
+            if (_speedrunPromptText != null)
             {
-                _healthText.text = $"{NumberFormatter.Format(current)} / {NumberFormatter.Format(max)}";
+                _speedrunPromptText.gameObject.SetActive(state == RoomState.Idle);
+            }
+        }
+
+        private void HandleRunTimerUpdated(float time)
+        {
+            if (_liveTimerText != null)
+            {
+                _liveTimerText.text = $"{time:F2}s";
+            }
+        }
+
+        private void HandleTargetsCountUpdated(int remaining, int total)
+        {
+            if (_remainingTargetsText != null)
+            {
+                _remainingTargetsText.text = $"HEDEFLER: {total - remaining} / {total}";
             }
         }
 
         public void RefreshAll()
         {
-            var target = GameManager.Instance != null ? GameManager.Instance.CurrentTarget : FindFirstObjectByType<TargetCore>();
-            if (target != null)
-            {
-                HandleHealthChanged(target.CurrentHealth, target.MaxHealth, target.HealthRatio);
-            }
-
             RefreshUI();
         }
 
@@ -148,50 +175,73 @@ namespace IncrementalShooter.UI
             var state = GameManager.Instance.EconomyState;
             var upgradeMgr = UpgradeManager.Instance;
 
-            // 1. Altın & Seviye
+            // 1. Üst Bar: Altın, Rekor, Klonlar
             if (_goldText != null)
                 _goldText.text = $"GOLD: {NumberFormatter.Format(state.gold)}";
 
-            if (_levelText != null)
-                _levelText.text = $"SEVİYE {state.currentTargetLevel + 1}";
+            if (_bestTimeText != null)
+                _bestTimeText.text = state.bestClearTime > 0.05f
+                    ? $"REKOR: {state.bestClearTime:F2}s"
+                    : "REKOR: Henuz Yok (Parkuru Kos!)";
 
-            // 2. DPS ve Tıklama Gücü
-            if (_dpsText != null)
-                _dpsText.text = $"Toplam DPS: {NumberFormatter.FormatDps(econ.GetEstimatedTotalDps())}";
+            if (_clonesInfoText != null)
+            {
+                double passivePerSec = econ.GetPassiveIncomePerSecond();
+                _clonesInfoText.text = state.bestClearTime > 0.05f
+                    ? $"KLONLAR: {state.cloneCount} (+{NumberFormatter.FormatDps(passivePerSec)}/s)"
+                    : $"KLONLAR: {state.cloneCount} (Rekor Kirilmadi)";
+            }
 
+            // 2. Tıklama Hasarı ve Prestige
             if (_clickDamageText != null)
-                _clickDamageText.text = $"Tıklama: {NumberFormatter.Format(econ.GetCurrentClickDamage())} Hasar";
+                _clickDamageText.text = $"Silah Hasari: {NumberFormatter.Format(econ.GetCurrentClickDamage())}";
 
-            // 3. Prestige Çarpanı
             if (_prestigeText != null)
                 _prestigeText.text = $"Prestige #{state.prestigeCount} (x{econ.PrestigeMultiplier:F2})";
 
-            // 4. Yükseltme Butonları
+            // 3. Yükseltme Butonları
             if (upgradeMgr != null)
             {
-                // Tıklama Gücü
+                // Silah Hasarı
                 double clickCost = upgradeMgr.GetClickUpgradeCost();
                 bool canAffordClick = upgradeMgr.CanAffordClickUpgrade();
                 if (_clickUpgradeBtn != null) _clickUpgradeBtn.interactable = canAffordClick;
                 if (_clickUpgradeText != null)
-                    _clickUpgradeText.text = $"Silahı Güçlendir (Lv.{state.clickUpgradeLevel + 1})\nMaliyet: {NumberFormatter.FormatCost(clickCost)}";
+                    _clickUpgradeText.text = $"Silahi Guclendir (Lv.{state.clickUpgradeLevel + 1})\nMaliyet: {NumberFormatter.FormatCost(clickCost)}";
 
-                // Yeni Taret Al
-                double turretCost = upgradeMgr.GetTurretBuyCost();
-                bool canAffordTurret = upgradeMgr.CanAffordTurretBuy();
-                bool maxTurrets = state.turretsOwned >= GameManager.Instance.Balance.maxTurrets;
-                if (_buyTurretBtn != null) _buyTurretBtn.interactable = canAffordTurret && !maxTurrets;
-                if (_buyTurretText != null)
-                    _buyTurretText.text = maxTurrets
-                        ? "Maksimum Taret!"
-                        : $"Taret Satın Al ({state.turretsOwned}/{GameManager.Instance.Balance.maxTurrets})\nMaliyet: {NumberFormatter.FormatCost(turretCost)}";
+                // Yeni Klon Satın Al (+1 Hologram Koşucu)
+                double cloneCost = upgradeMgr.GetCloneBuyCost();
+                bool canAffordClone = upgradeMgr.CanAffordCloneBuy();
+                bool maxClones = state.cloneCount >= 20;
+                if (_buyCloneBtn != null) _buyCloneBtn.interactable = canAffordClone && !maxClones;
+                if (_buyCloneText != null)
+                    _buyCloneText.text = maxClones
+                        ? "Maksimum Klon!"
+                        : $"Yeni Klon Al ({state.cloneCount}/20)\nMaliyet: {NumberFormatter.FormatCost(cloneCost)}";
 
-                // Taret Hasarını Artır
-                double tDpsCost = upgradeMgr.GetTurretUpgradeCost();
-                bool canAffordTDps = upgradeMgr.CanAffordTurretUpgrade();
-                if (_turretDpsBtn != null) _turretDpsBtn.interactable = canAffordTDps;
-                if (_turretDpsText != null)
-                    _turretDpsText.text = $"Taretleri Yükselt (Lv.{state.turretUpgradeLevel + 1})\nMaliyet: {NumberFormatter.FormatCost(tDpsCost)}";
+                // Koşu Hızı Yükseltmesi
+                double speedCost = upgradeMgr.GetSpeedUpgradeCost();
+                bool canAffordSpeed = upgradeMgr.CanAffordSpeedUpgrade();
+                if (_upgradeSpeedBtn != null) _upgradeSpeedBtn.interactable = canAffordSpeed;
+                if (_upgradeSpeedText != null)
+                    _upgradeSpeedText.text = $"Kosu Hizini Artir (Lv.{state.speedUpgradeLevel + 1})\nMaliyet: {NumberFormatter.FormatCost(speedCost)}";
+
+                // Çift Zıplama Kilidi
+                bool isDJUnlocked = upgradeMgr.IsDoubleJumpUnlocked;
+                double djCost = upgradeMgr.GetDoubleJumpCost();
+                bool canAffordDJ = upgradeMgr.CanAffordDoubleJump();
+                if (_doubleJumpBtn != null) _doubleJumpBtn.interactable = !isDJUnlocked && canAffordDJ;
+                if (_doubleJumpText != null)
+                    _doubleJumpText.text = isDJUnlocked
+                        ? "CIFT ZIPLAMA AKTIF!"
+                        : $"Cift Ziplama Ac\nMaliyet: {NumberFormatter.FormatCost(djCost)}";
+
+                // Klon Verimi (+%25 Altın / Tur)
+                double yieldCost = upgradeMgr.GetCloneYieldCost();
+                bool canAffordYield = upgradeMgr.CanAffordCloneYield();
+                if (_cloneYieldBtn != null) _cloneYieldBtn.interactable = canAffordYield;
+                if (_cloneYieldText != null)
+                    _cloneYieldText.text = $"Klon Verimini Artir (+%25 Altin)\nMaliyet: {NumberFormatter.FormatCost(yieldCost)}";
 
                 // Prestige Butonu
                 bool canPrestige = upgradeMgr.CanPrestige();
@@ -199,7 +249,7 @@ namespace IncrementalShooter.UI
                 if (_prestigeBtnText != null)
                 {
                     _prestigeBtnText.text = canPrestige
-                        ? $"PRESTIGE YAP!\n(Çarpan: {PrestigeManager.Instance?.GetNextMultiplierFormatted() ?? "x1.50"})"
+                        ? $"PRESTIGE YAP!\n(Carpan: {PrestigeManager.Instance?.GetNextMultiplierFormatted() ?? "x1.50"})"
                         : $"Prestige (Kilit: Seviye {GameManager.Instance.Balance.prestigeUnlockLevel})";
                 }
             }
@@ -211,22 +261,27 @@ namespace IncrementalShooter.UI
             RefreshUI();
         }
 
-        private void OnBuyTurretClicked()
+        private void OnBuyCloneClicked()
         {
-            if (ShopTerminal.Instance != null && ShopTerminal.Instance.IsOpen)
-            {
-                ShopTerminal.Instance.CloseShop();
-            }
-
-            if (Combat.TurretPlacementSystem.Instance != null)
-            {
-                Combat.TurretPlacementSystem.Instance.StartPlacement();
-            }
+            UpgradeManager.Instance?.BuyClone();
+            RefreshUI();
         }
 
-        private void OnTurretDpsClicked()
+        private void OnUpgradeSpeedClicked()
         {
-            UpgradeManager.Instance?.UpgradeTurretDps();
+            UpgradeManager.Instance?.UpgradePlayerSpeed();
+            RefreshUI();
+        }
+
+        private void OnDoubleJumpClicked()
+        {
+            UpgradeManager.Instance?.UnlockDoubleJump();
+            RefreshUI();
+        }
+
+        private void OnCloneYieldClicked()
+        {
+            UpgradeManager.Instance?.UpgradeCloneYield();
             RefreshUI();
         }
 

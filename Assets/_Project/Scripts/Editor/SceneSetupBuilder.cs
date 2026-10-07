@@ -1,14 +1,14 @@
 // ─────────────────────────────────────────────────────────────────────────────
-// SceneSetupBuilder.cs  –  First-Person Sandbox Arena & Dükkan Kurulumu
+// SceneSetupBuilder.cs  –  IGTAP Speedrun Arena & Klon Sistemi Kurulumu
 // ─────────────────────────────────────────────────────────────────────────────
-// Menü: Tools → Incremental Shooter → Build Playtest Scene & Arena
-// Odanın içinde serbestçe yürünebilen (WASD + Fare), fiziksel dükkan terminaline
-// gidilebilen, taretlerin istenen yere serbestçe yerleştirilebildiği tam FPS
-// inkremental oyun alanını tek tıkla kurar.
+// Menü: Tools → Incremental Shooter → Build IGTAP Speedrun Arena
+// Parkur, hedef dronelar, holografik klon oynatıcı, dükkan terminali ve
+// gelişmiş HUD arayüzünü tek tıkla kurar.
 // ─────────────────────────────────────────────────────────────────────────────
 
 #if UNITY_EDITOR
 using System.IO;
+using System.Collections.Generic;
 using UnityEngine;
 using UnityEngine.UI;
 using UnityEditor;
@@ -20,13 +20,27 @@ using IncrementalShooter.Combat;
 using IncrementalShooter.Juice;
 using IncrementalShooter.Persistence;
 using IncrementalShooter.Player;
+using IncrementalShooter.Speedrun;
 using IncrementalShooter.UI;
 
 namespace IncrementalShooter.Editor
 {
+    [InitializeOnLoad]
     public static class SceneSetupBuilder
     {
-        [MenuItem("Tools/Incremental Shooter/Build Playtest Scene & Arena", false, 1)]
+        static SceneSetupBuilder()
+        {
+            EditorApplication.delayCall += () =>
+            {
+                if (!EditorPrefs.GetBool("IGTAP_Scene_Built_v2", false))
+                {
+                    EditorPrefs.SetBool("IGTAP_Scene_Built_v2", true);
+                    BuildPlaytestScene();
+                }
+            };
+        }
+
+        [MenuItem("Tools/Incremental Shooter/Build IGTAP Speedrun Arena", false, 1)]
         public static void BuildPlaytestScene()
         {
             // 1. Denge Asset'i
@@ -36,25 +50,26 @@ namespace IncrementalShooter.Editor
             var newScene = EditorSceneManager.NewScene(NewSceneSetup.EmptyScene, NewSceneMode.Single);
 
             // 3. Materyaller
-            Material matGround = CreateMaterial("Mat_HangarFloor", new Color(0.14f, 0.16f, 0.19f), 0.6f);
-            Material matWall = CreateMaterial("Mat_HangarWall", new Color(0.18f, 0.20f, 0.24f), 0.4f);
-            Material matMonolith = CreateMaterial("Mat_MonolithVault", new Color(0.22f, 0.28f, 0.38f), 0.85f);
-            Material matWeakspot = CreateEmissionMaterial("Mat_WeakspotCore", new Color(1f, 0.45f, 0.05f), 3.5f);
-            Material matTurret = CreateMaterial("Mat_TurretArmor", new Color(0.35f, 0.42f, 0.48f), 0.5f);
-            Material matWeapon = CreateMaterial("Mat_PlayerGun", new Color(0.15f, 0.17f, 0.20f), 0.7f);
+            Material matGround = CreateMaterial("Mat_ArenaFloor", new Color(0.12f, 0.14f, 0.17f), 0.7f);
+            Material matPlatform = CreateMaterial("Mat_Platform", new Color(0.20f, 0.24f, 0.28f), 0.6f);
+            Material matWall = CreateMaterial("Mat_ArenaWall", new Color(0.15f, 0.18f, 0.22f), 0.4f);
+            Material matDroneArmor = CreateMaterial("Mat_DroneArmor", new Color(0.25f, 0.28f, 0.32f), 0.8f);
+            Material matDroneCore = CreateEmissionMaterial("Mat_DroneCore", new Color(1f, 0.3f, 0.1f), 3.5f);
+            Material matPad = CreateEmissionMaterial("Mat_StartPad", new Color(0.1f, 0.8f, 1f), 2.5f);
+            Material matGun = CreateMaterial("Mat_PlayerGun", new Color(0.15f, 0.17f, 0.20f), 0.7f);
             Material matKiosk = CreateMaterial("Mat_ShopKiosk", new Color(0.15f, 0.25f, 0.35f), 0.5f);
             Material matNeon = CreateEmissionMaterial("Mat_NeonSign", new Color(0.1f, 0.85f, 1f), 3.0f);
-            Material matGhost = CreateGhostMaterial("Mat_TurretGhost", new Color(0.2f, 1f, 0.3f, 0.45f));
+            Material matGhost = CreateGhostMaterial("Mat_HoloGhost", new Color(0.1f, 0.85f, 1f, 0.45f));
+            Material matTracer = CreateEmissionMaterial("Mat_TracerLaser", new Color(1f, 0.85f, 0.2f), 2.0f);
 
-            // 4. Prefablar (Turret, Ghost, Tracer, VFX)
-            LineRenderer tracerPrefab = EnsureTracerPrefab();
-            TurretController turretPrefab = EnsureTurretPrefab(matTurret, tracerPrefab);
-            GameObject ghostPrefab = EnsureGhostPrefab(matGhost);
+            // 4. Prefablar
+            LineRenderer tracerPrefab = EnsureTracerPrefab(matTracer);
             DamageTextItem textPrefab = EnsureDamageTextPrefab();
             ParticleSystem sparkPrefab = EnsureSparkPrefab();
+            GhostReplayer ghostPrefab = EnsureGhostClonePrefab(matGhost, matNeon);
 
-            // 5. Hangar Odası (Zemin + 4 Duvar + Sütunlar + Işıklar)
-            CreateHangarRoom(matGround, matWall);
+            // 5. Arena Mimarisi (Zemin + Duvarlar + Atlama Platformları + Işıklar)
+            GameObject arenaRoot = CreateArenaArchitecture(matGround, matWall, matPlatform);
 
             // 6. Yöneticiler (_Managers)
             GameObject managersObj = new GameObject("_Managers");
@@ -67,38 +82,46 @@ namespace IncrementalShooter.Editor
             gmSo.FindProperty("_balanceData").objectReferenceValue = balanceData;
             gmSo.ApplyModifiedProperties();
 
-            // 7. Merkezi Monolit Hedef ve Zayıf Noktalar
-            TargetCore targetCore = CreateTargetMonolith(matMonolith, matWeakspot);
-
-            // 8. VFX Havuzları
+            // 7. VFX Havuzları
             CreateVfxPools(textPrefab, sparkPrefab);
 
-            // 9. Fiziksel Dükkan / Kiosk İstasyonu (Köşede)
-            GameObject kioskObj = CreateShopKiosk(matKiosk, matNeon);
+            // 8. Başlangıç Platformu (Start Pad)
+            GameObject startPadObj = CreateStartPad(matPad, new Vector3(0f, 0.05f, -14f));
 
-            // 10. FPS Oyuncu Karakteri (WASD + Bakış + Silah + Taret Yerleştirici)
-            GameObject playerObj = CreateFPSPlayer(matWeapon, tracerPrefab, turretPrefab, ghostPrefab);
+            // 9. Hedef Dronelar (Parkur Hedefleri)
+            List<SpeedrunTarget> targets = CreateArenaTargets(arenaRoot.transform, matDroneArmor, matDroneCore);
 
-            // 11. Tam İn-Game HUD ve Dükkan Canvas'ı
-            CreateHUDAndShopCanvas(kioskObj.GetComponent<ShopTerminal>());
+            // 10. Fiziksel Geliştirme Kiosku (Seyir Balkonunda)
+            GameObject kioskObj = CreateShopKiosk(matKiosk, matNeon, new Vector3(-8.5f, 0f, -13f));
 
-            // 12. Sahneyi Kaydet
+            // 11. FPS Oyuncu Karakteri
+            GameObject playerObj = CreateFPSPlayer(matGun, tracerPrefab, new Vector3(0f, 1.05f, -14f));
+
+            // 12. Parkur Yöneticisi (SpeedrunRoomController)
+            GameObject roomObj = new GameObject("_SpeedrunRoomController");
+            SpeedrunRoomController roomCtrl = roomObj.AddComponent<SpeedrunRoomController>();
+            SerializedObject roomSo = new SerializedObject(roomCtrl);
+            roomSo.FindProperty("_startSpawnPoint").objectReferenceValue = startPadObj.transform;
+            roomSo.FindProperty("_ghostPrefab").objectReferenceValue = ghostPrefab;
+
+            SerializedProperty targetsProp = roomSo.FindProperty("_targets");
+            targetsProp.arraySize = targets.Count;
+            for (int i = 0; i < targets.Count; i++)
+            {
+                targetsProp.GetArrayElementAtIndex(i).objectReferenceValue = targets[i];
+            }
+            roomSo.ApplyModifiedProperties();
+
+            // 13. UI Canvas (HUD, Live Timer, Dükkan)
+            CreateHUDAndShopCanvas(kioskObj.GetComponent<ShopTerminal>(), roomCtrl);
+
+            // 14. Sahneyi Kaydet
             string scenePath = "Assets/Scenes/IncrementalArena.unity";
             EditorSceneManager.SaveScene(newScene, scenePath);
             AssetDatabase.SaveAssets();
             AssetDatabase.Refresh();
 
-            UnityEngine.Debug.Log($"<color=green><b>[SceneSetupBuilder]</b> FPS Sandbox Odası ve Dükkan başarıyla kuruldu: {scenePath}</color>");
-
-            if (!Application.isBatchMode)
-            {
-                EditorUtility.DisplayDialog("FPS Sandbox Arenası Hazır!",
-                    "1. WASD ve Fare ile odada serbestçe yürü.\n" +
-                    "2. Sol tıkla ortadaki Monolit'e ateş et (öndeki turuncu zayıf noktaya nişan al).\n" +
-                    "3. Köşedeki Mavi Neonlu DÜKKAN Terminaline yaklaş ve [E] tuşuna basarak alışveriş yap.\n" +
-                    "4. [B] tuşuna basarak odanın istediğin yerine yeşil hologramla serbestçe taret dik!",
-                    "Hemen Oyna!");
-            }
+            UnityEngine.Debug.Log($"<color=green><b>[SceneSetupBuilder]</b> IGTAP Speedrun Arenası ve Klon Sistemi başarıyla kuruldu: {scenePath}</color>");
         }
 
         private static GameBalanceData EnsureBalanceData()
@@ -111,17 +134,11 @@ namespace IncrementalShooter.Editor
             if (asset == null)
             {
                 asset = ScriptableObject.CreateInstance<GameBalanceData>();
-                asset.baseHealth = 100;
-                asset.healthMultiplier = 1.35;
-                asset.baseClickDamage = 6;
-                asset.clickDamagePerUpgrade = 3;
-                asset.baseTurretDps = 4;
-                asset.turretDpsMultiplier = 1.25;
-                asset.baseTurretBuyCost = 40;
-                asset.turretBuyCostMultiplier = 1.5;
-                asset.baseClickUpgradeCost = 15;
-                asset.clickUpgradeCostMultiplier = 1.2;
-                asset.maxTurrets = 12;
+                asset.baseClickDamage = 15;
+                asset.clickDamagePerUpgrade = 5;
+                asset.baseClickUpgradeCost = 20;
+                asset.clickUpgradeCostMultiplier = 1.25;
+                asset.baseGoldReward = 50;
 
                 AssetDatabase.CreateAsset(asset, path);
                 AssetDatabase.SaveAssets();
@@ -188,42 +205,65 @@ namespace IncrementalShooter.Editor
             return mat;
         }
 
-        private static void CreateHangarRoom(Material matGround, Material matWall)
+        private static GameObject CreateArenaArchitecture(Material matFloor, Material matWall, Material matPlatform)
         {
-            GameObject room = new GameObject("Hangar_Arena");
+            GameObject arena = new GameObject("Arena_Architecture");
 
-            // Directional Light
+            // Işıklandırma
             GameObject lightObj = new GameObject("Sun_KeyLight");
-            lightObj.transform.parent = room.transform;
+            lightObj.transform.parent = arena.transform;
             Light light = lightObj.AddComponent<Light>();
             light.type = LightType.Directional;
-            light.intensity = 1.3f;
-            light.color = new Color(1f, 0.96f, 0.92f);
-            lightObj.transform.rotation = Quaternion.Euler(50f, -40f, 0f);
+            light.intensity = 1.35f;
+            light.color = new Color(0.96f, 0.98f, 1f);
+            lightObj.transform.rotation = Quaternion.Euler(50f, -30f, 0f);
 
-            // Ambient Point Light (Merkezde hafif aydınlatma)
-            GameObject pLightObj = new GameObject("Center_PointLight");
-            pLightObj.transform.parent = room.transform;
-            pLightObj.transform.position = new Vector3(0f, 5f, 0f);
+            GameObject pLightObj = new GameObject("Center_Light");
+            pLightObj.transform.parent = arena.transform;
+            pLightObj.transform.position = new Vector3(0f, 6f, 0f);
             Light pLight = pLightObj.AddComponent<Light>();
             pLight.type = LightType.Point;
-            pLight.range = 24f;
-            pLight.intensity = 2f;
-            pLight.color = new Color(0.85f, 0.9f, 1f);
+            pLight.range = 35f;
+            pLight.intensity = 2.5f;
+            pLight.color = new Color(0.2f, 0.7f, 1f);
 
-            // Geniş Zemin (28m x 28m)
+            // Zemin (32m x 42m)
             GameObject floor = GameObject.CreatePrimitive(PrimitiveType.Cube);
             floor.name = "Floor";
-            floor.transform.parent = room.transform;
+            floor.transform.parent = arena.transform;
             floor.transform.position = new Vector3(0f, -0.5f, 0f);
-            floor.transform.localScale = new Vector3(28f, 1f, 28f);
-            floor.GetComponent<MeshRenderer>().sharedMaterial = matGround;
+            floor.transform.localScale = new Vector3(26f, 1f, 38f);
+            floor.GetComponent<MeshRenderer>().sharedMaterial = matFloor;
 
-            // 4 Duvar (Kuzey, Güney, Doğu, Batı)
-            CreateWall(room.transform, "Wall_North", new Vector3(0f, 3f, 14f), new Vector3(28f, 6f, 1f), matWall);
-            CreateWall(room.transform, "Wall_South", new Vector3(0f, 3f, -14f), new Vector3(28f, 6f, 1f), matWall);
-            CreateWall(room.transform, "Wall_East", new Vector3(14f, 3f, 0f), new Vector3(1f, 6f, 28f), matWall);
-            CreateWall(room.transform, "Wall_West", new Vector3(-14f, 3f, 0f), new Vector3(1f, 6f, 28f), matWall);
+            // 4 Duvar
+            CreateWall(arena.transform, "Wall_North", new Vector3(0f, 4f, 19f), new Vector3(26f, 8f, 1f), matWall);
+            CreateWall(arena.transform, "Wall_South", new Vector3(0f, 4f, -19f), new Vector3(26f, 8f, 1f), matWall);
+            CreateWall(arena.transform, "Wall_East", new Vector3(13f, 4f, 0f), new Vector3(1f, 8f, 38f), matWall);
+            CreateWall(arena.transform, "Wall_West", new Vector3(-13f, 4f, 0f), new Vector3(1f, 8f, 38f), matWall);
+
+            // Parkur Atlama Platformları & Engeller
+            // Platform 1 (Sol basamak)
+            CreatePlatform(arena.transform, "Platform_Step_1", new Vector3(-6f, 1.0f, -6f), new Vector3(5f, 2.0f, 4f), matPlatform);
+            // Platform 2 (Orta yüksek köprü)
+            CreatePlatform(arena.transform, "Platform_Bridge_Mid", new Vector3(0f, 2.2f, 2f), new Vector3(8f, 0.6f, 5f), matPlatform);
+            // Platform 3 (Sağ kule - Çift zıplamayla veya rampadan çıkış)
+            CreatePlatform(arena.transform, "Platform_Tower_High", new Vector3(6f, 3.2f, 10f), new Vector3(5f, 0.6f, 5f), matPlatform);
+
+            // Sütunlar (Siperler)
+            CreatePlatform(arena.transform, "Pillar_Left", new Vector3(-7f, 3f, 4f), new Vector3(2f, 6f, 2f), matWall);
+            CreatePlatform(arena.transform, "Pillar_Right", new Vector3(7f, 3f, -4f), new Vector3(2f, 6f, 2f), matWall);
+
+            return arena;
+        }
+
+        private static void CreatePlatform(Transform parent, string name, Vector3 pos, Vector3 size, Material mat)
+        {
+            GameObject plat = GameObject.CreatePrimitive(PrimitiveType.Cube);
+            plat.name = name;
+            plat.transform.parent = parent;
+            plat.transform.position = pos;
+            plat.transform.localScale = size;
+            plat.GetComponent<MeshRenderer>().sharedMaterial = mat;
         }
 
         private static void CreateWall(Transform parent, string name, Vector3 pos, Vector3 size, Material mat)
@@ -236,56 +276,99 @@ namespace IncrementalShooter.Editor
             wall.GetComponent<MeshRenderer>().sharedMaterial = mat;
         }
 
-        private static TargetCore CreateTargetMonolith(Material matMonolith, Material matWeakspot)
+        private static GameObject CreateStartPad(Material matPad, Vector3 position)
         {
-            GameObject targetObj = new GameObject("Monolith_Target");
-            targetObj.transform.position = new Vector3(0f, 1.4f, 0f);
+            GameObject pad = new GameObject("Start_Run_Pad");
+            pad.transform.position = position;
 
-            // Ana gövde
-            GameObject body = GameObject.CreatePrimitive(PrimitiveType.Cube);
-            body.name = "Vault_Body";
-            body.transform.parent = targetObj.transform;
-            body.transform.localPosition = Vector3.zero;
-            body.transform.localScale = new Vector3(2.4f, 2.8f, 2.4f);
-            body.GetComponent<MeshRenderer>().sharedMaterial = matMonolith;
+            GameObject cylinder = GameObject.CreatePrimitive(PrimitiveType.Cylinder);
+            cylinder.name = "Pad_Mesh";
+            cylinder.transform.parent = pad.transform;
+            cylinder.transform.localPosition = Vector3.zero;
+            cylinder.transform.localScale = new Vector3(3.2f, 0.08f, 3.2f);
+            cylinder.GetComponent<MeshRenderer>().sharedMaterial = matPad;
 
-            BoxCollider col = targetObj.AddComponent<BoxCollider>();
-            col.size = new Vector3(2.4f, 2.8f, 2.4f);
-            col.center = Vector3.zero;
+            // Trigger alanı
+            BoxCollider col = pad.AddComponent<BoxCollider>();
+            col.isTrigger = true;
+            col.size = new Vector3(3.4f, 2f, 3.4f);
+            col.center = new Vector3(0f, 1f, 0f);
 
-            TargetCore targetCore = targetObj.AddComponent<TargetCore>();
-
-            // Ön Zayıf Nokta Reaktörü
-            CreateWeakspotCore(targetObj.transform, "Weakspot_Front", new Vector3(0f, 0.2f, -1.15f), targetCore, matWeakspot);
-            // Arka Zayıf Nokta Reaktörü (farklı açılardan vurabilmek için)
-            CreateWeakspotCore(targetObj.transform, "Weakspot_Back", new Vector3(0f, 0.2f, 1.15f), targetCore, matWeakspot);
-
-            return targetCore;
+            return pad;
         }
 
-        private static void CreateWeakspotCore(Transform parent, string name, Vector3 localPos, TargetCore core, Material mat)
+        private static List<SpeedrunTarget> CreateArenaTargets(Transform parent, Material matArmor, Material matCore)
         {
-            GameObject wsObj = GameObject.CreatePrimitive(PrimitiveType.Sphere);
-            wsObj.name = name;
-            wsObj.transform.parent = parent;
-            wsObj.transform.localPosition = localPos;
-            wsObj.transform.localScale = new Vector3(0.7f, 0.7f, 0.7f);
-            wsObj.GetComponent<MeshRenderer>().sharedMaterial = mat;
+            var targets = new List<SpeedrunTarget>();
 
-            Weakspot ws = wsObj.AddComponent<Weakspot>();
+            // Drone 1: Girişe yakın zemin hedefi (Hızlı başlangıç vuruşu)
+            targets.Add(CreateTargetDrone(parent, "Target_Drone_1", new Vector3(-4f, 1.8f, -9f), 20.0, false, matArmor, matCore));
+
+            // Drone 2: Havada süzülen dikey bobbing hedef
+            targets.Add(CreateTargetDrone(parent, "Target_Drone_2", new Vector3(5f, 2.8f, -4f), 20.0, true, matArmor, matCore));
+
+            // Drone 3: Orta köprünün üstünde duran hedef
+            targets.Add(CreateTargetDrone(parent, "Target_Drone_3", new Vector3(0f, 3.8f, 2f), 25.0, false, matArmor, matCore));
+
+            // Drone 4: Sütun arkasında devriye gezen hedef
+            targets.Add(CreateTargetDrone(parent, "Target_Drone_4", new Vector3(-6f, 2.5f, 10f), 20.0, false, matArmor, matCore, true));
+
+            // Drone 5: En arkada yüksek kule üstündeki final hedefi (Zıplayarak vurmaya uygun)
+            targets.Add(CreateTargetDrone(parent, "Target_Drone_5", new Vector3(6f, 4.8f, 10f), 30.0, true, matArmor, matCore));
+
+            return targets;
+        }
+
+        private static SpeedrunTarget CreateTargetDrone(Transform parent, string name, Vector3 pos, double health, bool floating, Material matArmor, Material matCore, bool patrolling = false)
+        {
+            GameObject drone = new GameObject(name);
+            drone.transform.parent = parent;
+            drone.transform.position = pos;
+
+            // Dış Zırh Küresi
+            GameObject body = GameObject.CreatePrimitive(PrimitiveType.Sphere);
+            body.name = "Drone_Body";
+            body.transform.parent = drone.transform;
+            body.transform.localPosition = Vector3.zero;
+            body.transform.localScale = new Vector3(1.1f, 1.1f, 1.1f);
+            body.GetComponent<MeshRenderer>().sharedMaterial = matArmor;
+
+            // Parlayan Çekirdek (Kritik Nokta / Zayıf Nokta)
+            GameObject eye = GameObject.CreatePrimitive(PrimitiveType.Sphere);
+            eye.name = "Core_Eye_Weakspot";
+            eye.transform.parent = drone.transform;
+            eye.transform.localPosition = new Vector3(0f, 0f, 0.45f);
+            eye.transform.localScale = new Vector3(0.55f, 0.55f, 0.55f);
+            eye.GetComponent<MeshRenderer>().sharedMaterial = matCore;
+
+            Weakspot ws = eye.AddComponent<Weakspot>();
             SerializedObject wsSo = new SerializedObject(ws);
-            wsSo.FindProperty("_targetCore").objectReferenceValue = core;
             wsSo.FindProperty("_damageMultiplier").floatValue = 2.5f;
             wsSo.ApplyModifiedProperties();
+
+            SphereCollider col = drone.AddComponent<SphereCollider>();
+            col.radius = 0.65f;
+
+            SpeedrunTarget targetComp = drone.AddComponent<SpeedrunTarget>();
+            SerializedObject so = new SerializedObject(targetComp);
+            so.FindProperty("_maxHealth").doubleValue = health;
+            so.FindProperty("_isFloating").boolValue = floating;
+            so.FindProperty("_isPatrolling").boolValue = patrolling;
+            so.FindProperty("_patrolOffset").vector3Value = new Vector3(2.5f, 0f, 0f);
+            so.FindProperty("_patrolSpeed").floatValue = 2.0f;
+            so.FindProperty("_meshRenderer").objectReferenceValue = body.GetComponent<MeshRenderer>();
+            so.FindProperty("_targetCollider").objectReferenceValue = col;
+            so.ApplyModifiedProperties();
+
+            return targetComp;
         }
 
-        private static GameObject CreateShopKiosk(Material matKiosk, Material matNeon)
+        private static GameObject CreateShopKiosk(Material matKiosk, Material matNeon, Vector3 position)
         {
             GameObject kiosk = new GameObject("Shop_Kiosk_Terminal");
-            kiosk.transform.position = new Vector3(-10.5f, 0f, 10.5f);
-            kiosk.transform.rotation = Quaternion.Euler(0f, 135f, 0f);
+            kiosk.transform.position = position;
+            kiosk.transform.rotation = Quaternion.Euler(0f, 110f, 0f);
 
-            // Kiosk Masası / Tezgahı
             GameObject desk = GameObject.CreatePrimitive(PrimitiveType.Cube);
             desk.name = "Desk_Mesh";
             desk.transform.parent = kiosk.transform;
@@ -293,7 +376,6 @@ namespace IncrementalShooter.Editor
             desk.transform.localScale = new Vector3(2.4f, 1.1f, 1.2f);
             desk.GetComponent<MeshRenderer>().sharedMaterial = matKiosk;
 
-            // Kiosk Ekranı / Terminal Paneli
             GameObject screen = GameObject.CreatePrimitive(PrimitiveType.Cube);
             screen.name = "Screen_Mesh";
             screen.transform.parent = kiosk.transform;
@@ -302,7 +384,6 @@ namespace IncrementalShooter.Editor
             screen.transform.localRotation = Quaternion.Euler(-15f, 0f, 0f);
             screen.GetComponent<MeshRenderer>().sharedMaterial = matNeon;
 
-            // Kiosk Işığı
             GameObject kLightObj = new GameObject("Kiosk_Light");
             kLightObj.transform.parent = kiosk.transform;
             kLightObj.transform.localPosition = new Vector3(0f, 2f, 0f);
@@ -312,7 +393,6 @@ namespace IncrementalShooter.Editor
             kl.intensity = 2f;
             kl.range = 6f;
 
-            // Etkileşim Trigger Collider'ı
             SphereCollider trigger = kiosk.AddComponent<SphereCollider>();
             trigger.isTrigger = true;
             trigger.radius = 2.8f;
@@ -322,36 +402,37 @@ namespace IncrementalShooter.Editor
             return kiosk;
         }
 
-        private static GameObject CreateFPSPlayer(Material matWeapon, LineRenderer tracerPrefab, TurretController turretPrefab, GameObject ghostPrefab)
+        private static GameObject CreateFPSPlayer(Material matWeapon, LineRenderer tracerPrefab, Vector3 spawnPos)
         {
             GameObject player = new GameObject("FPS_Player");
             player.tag = "Player";
-            player.transform.position = new Vector3(0f, 1.05f, -8f);
+            player.transform.position = spawnPos;
 
             CharacterController cc = player.AddComponent<CharacterController>();
             cc.height = 1.9f;
             cc.radius = 0.45f;
             cc.center = new Vector3(0f, 0.95f, 0f);
 
-            // Kamera
             GameObject camObj = new GameObject("Player_Camera");
             camObj.tag = "MainCamera";
             camObj.transform.parent = player.transform;
             camObj.transform.localPosition = new Vector3(0f, 1.65f, 0f);
 
             Camera cam = camObj.AddComponent<Camera>();
-            cam.fieldOfView = 65f;
+            cam.fieldOfView = 70f;
             cam.clearFlags = CameraClearFlags.SolidColor;
-            cam.backgroundColor = new Color(0.08f, 0.09f, 0.11f);
+            cam.backgroundColor = new Color(0.07f, 0.08f, 0.10f);
 
             camObj.AddComponent<AudioListener>();
             camObj.AddComponent<CameraShake>();
 
-            // Controller
             FirstPersonController fpc = player.AddComponent<FirstPersonController>();
             SerializedObject fpcSo = new SerializedObject(fpc);
             fpcSo.FindProperty("_cameraHolder").objectReferenceValue = camObj.transform;
             fpcSo.ApplyModifiedProperties();
+
+            // Ghost Recorder (Oyuncu koşu kaydedicisi)
+            player.AddComponent<GhostRecorder>();
 
             // Silah
             GameObject gun = new GameObject("Player_Weapon");
@@ -386,105 +467,72 @@ namespace IncrementalShooter.Editor
             pwSo.FindProperty("_useScreenCenter").boolValue = true;
             pwSo.ApplyModifiedProperties();
 
-            // Taret Yerleştirici (Placement System)
-            TurretPlacementSystem tps = player.AddComponent<TurretPlacementSystem>();
-            SerializedObject tpsSo = new SerializedObject(tps);
-            tpsSo.FindProperty("_turretPrefab").objectReferenceValue = turretPrefab;
-            tpsSo.FindProperty("_ghostObject").objectReferenceValue = ghostPrefab;
-            tpsSo.ApplyModifiedProperties();
-
             return player;
         }
 
-        private static TurretController EnsureTurretPrefab(Material matTurret, LineRenderer tracerPrefab)
+        private static GhostReplayer EnsureGhostClonePrefab(Material matGhost, Material matNeon)
         {
             string folder = "Assets/_Project/Prefabs";
             if (!Directory.Exists(folder)) Directory.CreateDirectory(folder);
 
-            string path = $"{folder}/Turret_Placed.prefab";
+            string path = $"{folder}/HoloGhostClone.prefab";
             GameObject existing = AssetDatabase.LoadAssetAtPath<GameObject>(path);
-            if (existing != null) return existing.GetComponent<TurretController>();
+            if (existing != null) return existing.GetComponent<GhostReplayer>();
 
-            GameObject root = new GameObject("Turret_Placed");
+            GameObject root = new GameObject("HoloGhostClone");
 
-            // Taban
-            GameObject baseMesh = GameObject.CreatePrimitive(PrimitiveType.Cylinder);
-            baseMesh.name = "Turret_Base";
-            baseMesh.transform.parent = root.transform;
-            baseMesh.transform.localPosition = new Vector3(0f, 0.12f, 0f);
-            baseMesh.transform.localScale = new Vector3(0.85f, 0.12f, 0.85f);
-            baseMesh.GetComponent<MeshRenderer>().sharedMaterial = matTurret;
+            // Kapsül gövde
+            GameObject body = GameObject.CreatePrimitive(PrimitiveType.Capsule);
+            body.name = "Ghost_Body";
+            body.transform.parent = root.transform;
+            body.transform.localPosition = new Vector3(0f, 0.95f, 0f);
+            body.transform.localScale = new Vector3(0.7f, 0.9f, 0.7f);
+            UnityEngine.Object.DestroyImmediate(body.GetComponent<Collider>());
+            body.GetComponent<MeshRenderer>().sharedMaterial = matGhost;
 
-            // Başlık
-            GameObject head = GameObject.CreatePrimitive(PrimitiveType.Sphere);
-            head.name = "Turret_Head";
-            head.transform.parent = root.transform;
-            head.transform.localPosition = new Vector3(0f, 0.45f, 0f);
-            head.transform.localScale = new Vector3(0.55f, 0.45f, 0.55f);
-            UnityEngine.Object.DestroyImmediate(head.GetComponent<Collider>());
-            head.GetComponent<MeshRenderer>().sharedMaterial = matTurret;
+            // Parlayan Vizör
+            GameObject visor = GameObject.CreatePrimitive(PrimitiveType.Cube);
+            visor.name = "Ghost_Visor";
+            visor.transform.parent = body.transform;
+            visor.transform.localPosition = new Vector3(0f, 0.4f, 0.35f);
+            visor.transform.localScale = new Vector3(0.5f, 0.2f, 0.3f);
+            UnityEngine.Object.DestroyImmediate(visor.GetComponent<Collider>());
+            visor.GetComponent<MeshRenderer>().sharedMaterial = matNeon;
 
-            // Namlu
-            GameObject barrel = GameObject.CreatePrimitive(PrimitiveType.Cylinder);
-            barrel.name = "Barrel";
-            barrel.transform.parent = head.transform;
-            barrel.transform.localPosition = new Vector3(0f, 0f, 0.35f);
-            barrel.transform.localRotation = Quaternion.Euler(90f, 0f, 0f);
-            barrel.transform.localScale = new Vector3(0.16f, 0.32f, 0.16f);
-            UnityEngine.Object.DestroyImmediate(barrel.GetComponent<Collider>());
-            barrel.GetComponent<MeshRenderer>().sharedMaterial = matTurret;
+            // Mermi İzi (Laser LineRenderer)
+            GameObject laserObj = new GameObject("Ghost_Laser");
+            laserObj.transform.parent = root.transform;
+            LineRenderer lr = laserObj.AddComponent<LineRenderer>();
+            lr.startWidth = 0.04f;
+            lr.endWidth = 0.02f;
+            lr.material = matNeon;
+            lr.startColor = new Color(0.1f, 0.85f, 1f, 0.9f);
+            lr.endColor = new Color(0.1f, 0.85f, 1f, 0.2f);
+            lr.enabled = false;
 
-            GameObject muzzle = new GameObject("MuzzlePoint");
-            muzzle.transform.parent = head.transform;
-            muzzle.transform.localPosition = new Vector3(0f, 0f, 0.7f);
+            // Trail Renderer (Hologram hareket izi)
+            TrailRenderer tr = root.AddComponent<TrailRenderer>();
+            tr.time = 0.35f;
+            tr.startWidth = 0.45f;
+            tr.endWidth = 0.05f;
+            tr.material = matGhost;
+            tr.startColor = new Color(0.1f, 0.85f, 1f, 0.5f);
+            tr.endColor = new Color(0.1f, 0.85f, 1f, 0f);
 
-            TurretController tc = root.AddComponent<TurretController>();
-            SerializedObject tcSo = new SerializedObject(tc);
-            tcSo.FindProperty("_turretHead").objectReferenceValue = head.transform;
-            tcSo.FindProperty("_barrelTransform").objectReferenceValue = barrel.transform;
-            tcSo.FindProperty("_muzzlePoint").objectReferenceValue = muzzle.transform;
-            tcSo.FindProperty("_tracerPrefab").objectReferenceValue = tracerPrefab;
-            tcSo.FindProperty("_yawOnly").boolValue = true;
-            tcSo.ApplyModifiedProperties();
+            GhostReplayer replayer = root.AddComponent<GhostReplayer>();
+            SerializedObject rSo = new SerializedObject(replayer);
+            rSo.FindProperty("_visualModel").objectReferenceValue = body.transform;
+            rSo.FindProperty("_ghostVisor").objectReferenceValue = visor.transform;
+            rSo.FindProperty("_laserTracer").objectReferenceValue = lr;
+            rSo.FindProperty("_trailRenderer").objectReferenceValue = tr;
+            rSo.ApplyModifiedProperties();
 
             GameObject prefab = PrefabUtility.SaveAsPrefabAsset(root, path);
             UnityEngine.Object.DestroyImmediate(root);
-            return prefab.GetComponent<TurretController>();
+            return prefab.GetComponent<GhostReplayer>();
         }
 
-        private static GameObject EnsureGhostPrefab(Material matGhost)
-        {
-            string folder = "Assets/_Project/Prefabs";
-            if (!Directory.Exists(folder)) Directory.CreateDirectory(folder);
-
-            string path = $"{folder}/Turret_Ghost.prefab";
-            GameObject existing = AssetDatabase.LoadAssetAtPath<GameObject>(path);
-            if (existing != null) return existing;
-
-            GameObject root = new GameObject("Turret_Ghost");
-
-            GameObject baseMesh = GameObject.CreatePrimitive(PrimitiveType.Cylinder);
-            baseMesh.name = "Base";
-            baseMesh.transform.parent = root.transform;
-            baseMesh.transform.localPosition = new Vector3(0f, 0.12f, 0f);
-            baseMesh.transform.localScale = new Vector3(0.85f, 0.12f, 0.85f);
-            UnityEngine.Object.DestroyImmediate(baseMesh.GetComponent<Collider>());
-            baseMesh.GetComponent<MeshRenderer>().sharedMaterial = matGhost;
-
-            GameObject head = GameObject.CreatePrimitive(PrimitiveType.Sphere);
-            head.name = "Head";
-            head.transform.parent = root.transform;
-            head.transform.localPosition = new Vector3(0f, 0.45f, 0f);
-            head.transform.localScale = new Vector3(0.55f, 0.45f, 0.55f);
-            UnityEngine.Object.DestroyImmediate(head.GetComponent<Collider>());
-            head.GetComponent<MeshRenderer>().sharedMaterial = matGhost;
-
-            GameObject prefab = PrefabUtility.SaveAsPrefabAsset(root, path);
-            UnityEngine.Object.DestroyImmediate(root);
-            return prefab;
-        }
-
-        private static LineRenderer EnsureTracerPrefab()
+        private static LineRenderer EnsureTracerPrefab(Material matTracer)
         {
             string folder = "Assets/_Project/Prefabs";
             if (!Directory.Exists(folder)) Directory.CreateDirectory(folder);
@@ -497,7 +545,7 @@ namespace IncrementalShooter.Editor
             LineRenderer lr = go.AddComponent<LineRenderer>();
             lr.startWidth = 0.04f;
             lr.endWidth = 0.02f;
-            lr.material = new Material(Shader.Find("Universal Render Pipeline/Unlit") ?? Shader.Find("Sprites/Default"));
+            lr.material = matTracer;
             lr.startColor = new Color(1f, 0.9f, 0.4f, 0.85f);
             lr.endColor = new Color(1f, 0.5f, 0.1f, 0.2f);
             lr.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
@@ -577,7 +625,7 @@ namespace IncrementalShooter.Editor
             ipSo.ApplyModifiedProperties();
         }
 
-        private static void CreateHUDAndShopCanvas(ShopTerminal shopTerminal)
+        private static void CreateHUDAndShopCanvas(ShopTerminal shopTerminal, SpeedrunRoomController roomCtrl)
         {
             if (UnityEngine.Object.FindFirstObjectByType<UnityEngine.EventSystems.EventSystem>() == null)
             {
@@ -602,7 +650,7 @@ namespace IncrementalShooter.Editor
             InGameHUD hud = canvasObj.AddComponent<InGameHUD>();
             SerializedObject hudSo = new SerializedObject(hud);
 
-            // 1. Ekran Ortası Crosshair
+            // Crosshair
             GameObject crosshairObj = new GameObject("Crosshair");
             crosshairObj.transform.parent = canvasObj.transform;
             RectTransform chRect = crosshairObj.AddComponent<RectTransform>();
@@ -611,90 +659,56 @@ namespace IncrementalShooter.Editor
             Image chImg = crosshairObj.AddComponent<Image>();
             chImg.color = new Color(1f, 1f, 1f, 0.75f);
 
-            // 2. Üst Bar: Seviye, Altın, Can Barı
-            GameObject topPanel = CreateUIPanel(canvasObj.transform, "TopPanel", new Vector2(0.5f, 1f), new Vector2(0.5f, 1f), new Vector2(0f, -50f), new Vector2(620f, 90f));
-            TMP_Text levelText = CreateUIText(topPanel.transform, "LevelText", "SEVİYE 1", 26f, TextAlignmentOptions.Center, new Vector2(0f, 22f), new Vector2(400f, 35f));
-            TMP_Text goldText = CreateUIText(topPanel.transform, "GoldText", "GOLD: 0", 24f, TextAlignmentOptions.Center, new Vector2(0f, -8f), new Vector2(400f, 35f));
+            // 1. Üst Bilgi Barı (Altın, Rekor, Klonlar)
+            GameObject topPanel = CreateUIPanel(canvasObj.transform, "TopPanel", new Vector2(0.5f, 1f), new Vector2(0.5f, 1f), new Vector2(0f, -45f), new Vector2(750f, 75f));
+            TMP_Text goldText = CreateUIText(topPanel.transform, "GoldText", "GOLD: 0", 24f, TextAlignmentOptions.Center, new Vector2(0f, 14f), new Vector2(400f, 30f));
+            goldText.fontStyle = FontStyles.Bold;
+            TMP_Text bestTimeText = CreateUIText(topPanel.transform, "BestTimeText", "REKOR: Yok", 18f, TextAlignmentOptions.Left, new Vector2(-180f, -14f), new Vector2(300f, 25f));
+            TMP_Text clonesInfoText = CreateUIText(topPanel.transform, "ClonesInfoText", "KLONLAR: 1 (Rekor Yok)", 18f, TextAlignmentOptions.Right, new Vector2(180f, -14f), new Vector2(320f, 25f));
 
-            // Can Slider
-            GameObject sliderObj = new GameObject("HealthSlider");
-            sliderObj.transform.parent = topPanel.transform;
-            RectTransform sRect = sliderObj.AddComponent<RectTransform>();
-            sRect.anchoredPosition = new Vector2(0f, -42f);
-            sRect.sizeDelta = new Vector2(500f, 20f);
+            // 2. Canlı Koşu Ekranı (Live Speedrun Panel)
+            GameObject livePanel = CreateUIPanel(canvasObj.transform, "LiveSpeedrunPanel", new Vector2(0.5f, 1f), new Vector2(0.5f, 1f), new Vector2(0f, -125f), new Vector2(380f, 70f));
+            TMP_Text liveTimer = CreateUIText(livePanel.transform, "LiveTimerText", "00.00s", 32f, TextAlignmentOptions.Center, new Vector2(0f, 10f), new Vector2(300f, 38f));
+            liveTimer.fontStyle = FontStyles.Bold;
+            liveTimer.color = new Color(0.2f, 1f, 0.4f);
+            TMP_Text remTargets = CreateUIText(livePanel.transform, "RemainingTargetsText", "HEDEFLER: 0 / 5", 18f, TextAlignmentOptions.Center, new Vector2(0f, -16f), new Vector2(300f, 25f));
+            livePanel.SetActive(false);
 
-            Slider slider = sliderObj.AddComponent<Slider>();
-            slider.minValue = 0f;
-            slider.maxValue = 1f;
-            slider.value = 1f;
-
-            GameObject sBg = new GameObject("Background");
-            sBg.transform.parent = sliderObj.transform;
-            RectTransform sBgRect = sBg.AddComponent<RectTransform>();
-            sBgRect.anchorMin = Vector2.zero;
-            sBgRect.anchorMax = Vector2.one;
-            sBgRect.sizeDelta = Vector2.zero;
-            Image bgImg = sBg.AddComponent<Image>();
-            bgImg.color = new Color(0.15f, 0.15f, 0.18f);
-
-            GameObject sFillArea = new GameObject("Fill Area");
-            sFillArea.transform.parent = sliderObj.transform;
-            RectTransform sFaRect = sFillArea.AddComponent<RectTransform>();
-            sFaRect.anchorMin = Vector2.zero;
-            sFaRect.anchorMax = Vector2.one;
-            sFaRect.sizeDelta = Vector2.zero;
-
-            GameObject sFill = new GameObject("Fill");
-            sFill.transform.parent = sFillArea.transform;
-            RectTransform sFillRect = sFill.AddComponent<RectTransform>();
-            sFillRect.anchorMin = Vector2.zero;
-            sFillRect.anchorMax = Vector2.one;
-            sFillRect.sizeDelta = Vector2.zero;
-            Image fillImg = sFill.AddComponent<Image>();
-            fillImg.color = new Color(0.9f, 0.22f, 0.22f);
-            slider.fillRect = sFillRect;
-
-            TMP_Text healthText = CreateUIText(sliderObj.transform, "HealthText", "100 / 100", 16f, TextAlignmentOptions.Center, Vector2.zero, new Vector2(300f, 20f));
-
-            // 3. Sol Alt Bilgi Paneli
-            GameObject statsPanel = CreateUIPanel(canvasObj.transform, "StatsPanel", new Vector2(0f, 0f), new Vector2(0f, 0f), new Vector2(160f, 80f), new Vector2(280f, 120f));
-            TMP_Text dpsText = CreateUIText(statsPanel.transform, "DpsText", "Toplam DPS: 0", 20f, TextAlignmentOptions.Left, new Vector2(0f, 25f), new Vector2(260f, 25f));
-            TMP_Text clickDamageText = CreateUIText(statsPanel.transform, "ClickDmgText", "Tıklama: 6 Hasar", 18f, TextAlignmentOptions.Left, new Vector2(0f, 0f), new Vector2(260f, 25f));
-            TMP_Text prestigeText = CreateUIText(statsPanel.transform, "PrestigeText", "Prestige #0 (x1.00)", 16f, TextAlignmentOptions.Left, new Vector2(0f, -25f), new Vector2(260f, 25f));
-
-            // 4. Etkileşim & Taret Yerleştirme İpucu Metinleri
-            TMP_Text promptText = CreateUIText(canvasObj.transform, "PromptText", "[E] Geliştirme Dükkanı", 28f, TextAlignmentOptions.Center, new Vector2(0f, -120f), new Vector2(500f, 50f));
+            // 3. İpuçları
+            TMP_Text promptText = CreateUIText(canvasObj.transform, "PromptText", "[E] Geliştirme Dükkanı", 26f, TextAlignmentOptions.Center, new Vector2(0f, -180f), new Vector2(500f, 40f));
             promptText.color = new Color(0.3f, 1f, 0.5f);
             promptText.gameObject.SetActive(false);
 
-            TMP_Text buildHelpText = CreateUIText(canvasObj.transform, "BuildHelpText", "[B] Taret Yerleştir (Sol Tık: Dik / Sağ Tık: Çık)", 20f, TextAlignmentOptions.Center, new Vector2(0f, -240f), new Vector2(600f, 40f));
-            buildHelpText.color = new Color(1f, 0.9f, 0.4f, 0.8f);
+            TMP_Text speedrunPrompt = CreateUIText(canvasObj.transform, "SpeedrunPrompt", "[R] KOŞU BAŞLAT / SIFIRLA", 20f, TextAlignmentOptions.Center, new Vector2(0f, -220f), new Vector2(500f, 35f));
+            speedrunPrompt.color = new Color(1f, 0.85f, 0.2f, 0.85f);
 
-            // 5. Açılır Dükkan Paneli (Shop Panel)
-            GameObject shopPanel = CreateUIPanel(canvasObj.transform, "Shop_ModalPanel", new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), Vector2.zero, new Vector2(480f, 580f));
-            CreateUIText(shopPanel.transform, "ShopHeader", "GELİŞTİRME & DÜKKAN TERMİNALİ", 24f, TextAlignmentOptions.Center, new Vector2(0f, 240f), new Vector2(450f, 40f));
+            // 4. Sol Alt İstatistik
+            GameObject statsPanel = CreateUIPanel(canvasObj.transform, "StatsPanel", new Vector2(0f, 0f), new Vector2(0f, 0f), new Vector2(160f, 75f), new Vector2(280f, 110f));
+            TMP_Text clickDamageText = CreateUIText(statsPanel.transform, "ClickDmgText", "Silah Hasarı: 15", 18f, TextAlignmentOptions.Left, new Vector2(0f, 15f), new Vector2(260f, 25f));
+            TMP_Text prestigeText = CreateUIText(statsPanel.transform, "PrestigeText", "Prestige #0 (x1.00)", 16f, TextAlignmentOptions.Left, new Vector2(0f, -15f), new Vector2(260f, 25f));
 
-            var (btnClick, txtClick) = CreateUIButton(shopPanel.transform, "Btn_ClickUpgrade", "Silahı Güçlendir", new Vector2(0f, 130f), new Vector2(420f, 80f), new Color(0.18f, 0.45f, 0.75f));
-            var (btnTurret, txtTurret) = CreateUIButton(shopPanel.transform, "Btn_BuyTurret", "Taret Satın Al / Yerleştir", new Vector2(0f, 35f), new Vector2(420f, 80f), new Color(0.2f, 0.6f, 0.35f));
-            var (btnTDps, txtTDps) = CreateUIButton(shopPanel.transform, "Btn_TurretDps", "Taretleri Yükselt", new Vector2(0f, -60f), new Vector2(420f, 80f), new Color(0.6f, 0.45f, 0.2f));
-            var (btnPrest, txtPrest) = CreateUIButton(shopPanel.transform, "Btn_Prestige", "PRESTIGE", new Vector2(0f, -165f), new Vector2(420f, 90f), new Color(0.75f, 0.2f, 0.2f));
+            // 5. Geliştirme Dükkanı Paneli (Shop Panel)
+            GameObject shopPanel = CreateUIPanel(canvasObj.transform, "Shop_ModalPanel", new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), Vector2.zero, new Vector2(520f, 660f));
+            CreateUIText(shopPanel.transform, "ShopHeader", "HIZ & KLON GELİŞTİRME TERMİNALİ", 24f, TextAlignmentOptions.Center, new Vector2(0f, 290f), new Vector2(490f, 40f));
 
-            // Kapatma butonu
-            var (btnClose, _) = CreateUIButton(shopPanel.transform, "Btn_CloseShop", "[X] Kapat (E veya ESC)", new Vector2(0f, -245f), new Vector2(420f, 45f), new Color(0.35f, 0.35f, 0.4f));
+            var (btnClick, txtClick) = CreateUIButton(shopPanel.transform, "Btn_ClickUpgrade", "Silahı Güçlendir", new Vector2(0f, 210f), new Vector2(460f, 65f), new Color(0.18f, 0.45f, 0.75f));
+            var (btnClone, txtClone) = CreateUIButton(shopPanel.transform, "Btn_BuyClone", "Yeni Klon Satın Al", new Vector2(0f, 135f), new Vector2(460f, 65f), new Color(0.15f, 0.65f, 0.65f));
+            var (btnSpeed, txtSpeed) = CreateUIButton(shopPanel.transform, "Btn_UpgradeSpeed", "Koşu Hızını Yükselt", new Vector2(0f, 60f), new Vector2(460f, 65f), new Color(0.2f, 0.6f, 0.35f));
+            var (btnDJ, txtDJ) = CreateUIButton(shopPanel.transform, "Btn_DoubleJump", "Çift Zıplama Kilidini Aç", new Vector2(0f, -15f), new Vector2(460f, 65f), new Color(0.6f, 0.45f, 0.2f));
+            var (btnYield, txtYield) = CreateUIButton(shopPanel.transform, "Btn_CloneYield", "Klon Verimini Artır", new Vector2(0f, -90f), new Vector2(460f, 65f), new Color(0.5f, 0.3f, 0.7f));
+            var (btnPrest, txtPrest) = CreateUIButton(shopPanel.transform, "Btn_Prestige", "PRESTIGE", new Vector2(0f, -170f), new Vector2(460f, 75f), new Color(0.75f, 0.2f, 0.2f));
 
-            btnClose.onClick.AddListener(() =>
-            {
-                shopTerminal.CloseShop();
-            });
-
-            // Ekran bildirim metni (Yetersiz altın, mod aktif vb.)
-            TMP_Text notifText = CreateUIText(canvasObj.transform, "NotificationText", "", 24f, TextAlignmentOptions.Center, new Vector2(0f, -80f), new Vector2(700f, 45f));
-            notifText.color = new Color(1f, 0.85f, 0.2f);
-            notifText.gameObject.SetActive(false);
+            var (btnClose, _) = CreateUIButton(shopPanel.transform, "Btn_CloseShop", "[X] Kapat (E veya ESC)", new Vector2(0f, -255f), new Vector2(460f, 45f), new Color(0.35f, 0.35f, 0.4f));
+            btnClose.onClick.AddListener(() => shopTerminal.CloseShop());
 
             shopPanel.SetActive(false);
 
-            // ShopTerminal referanslarını bağla
+            // Bildirim Metni
+            TMP_Text notifText = CreateUIText(canvasObj.transform, "NotificationText", "", 24f, TextAlignmentOptions.Center, new Vector2(0f, -60f), new Vector2(750f, 45f));
+            notifText.color = new Color(1f, 0.85f, 0.2f);
+            notifText.gameObject.SetActive(false);
+
+            // Terminal referansları
             if (shopTerminal != null)
             {
                 SerializedObject stSo = new SerializedObject(shopTerminal);
@@ -703,23 +717,32 @@ namespace IncrementalShooter.Editor
                 stSo.ApplyModifiedProperties();
             }
 
-            // InGameHUD alanlarını bağla
+            // InGameHUD referansları
             hudSo.FindProperty("_goldText").objectReferenceValue = goldText;
-            hudSo.FindProperty("_levelText").objectReferenceValue = levelText;
-            hudSo.FindProperty("_healthText").objectReferenceValue = healthText;
-            hudSo.FindProperty("_healthSlider").objectReferenceValue = slider;
-            hudSo.FindProperty("_dpsText").objectReferenceValue = dpsText;
+            hudSo.FindProperty("_bestTimeText").objectReferenceValue = bestTimeText;
+            hudSo.FindProperty("_clonesInfoText").objectReferenceValue = clonesInfoText;
             hudSo.FindProperty("_clickDamageText").objectReferenceValue = clickDamageText;
             hudSo.FindProperty("_prestigeText").objectReferenceValue = prestigeText;
+
+            hudSo.FindProperty("_speedrunLivePanel").objectReferenceValue = livePanel;
+            hudSo.FindProperty("_liveTimerText").objectReferenceValue = liveTimer;
+            hudSo.FindProperty("_remainingTargetsText").objectReferenceValue = remTargets;
+            hudSo.FindProperty("_speedrunPromptText").objectReferenceValue = speedrunPrompt;
 
             hudSo.FindProperty("_clickUpgradeBtn").objectReferenceValue = btnClick;
             hudSo.FindProperty("_clickUpgradeText").objectReferenceValue = txtClick;
 
-            hudSo.FindProperty("_buyTurretBtn").objectReferenceValue = btnTurret;
-            hudSo.FindProperty("_buyTurretText").objectReferenceValue = txtTurret;
+            hudSo.FindProperty("_buyCloneBtn").objectReferenceValue = btnClone;
+            hudSo.FindProperty("_buyCloneText").objectReferenceValue = txtClone;
 
-            hudSo.FindProperty("_turretDpsBtn").objectReferenceValue = btnTDps;
-            hudSo.FindProperty("_turretDpsText").objectReferenceValue = txtTDps;
+            hudSo.FindProperty("_upgradeSpeedBtn").objectReferenceValue = btnSpeed;
+            hudSo.FindProperty("_upgradeSpeedText").objectReferenceValue = txtSpeed;
+
+            hudSo.FindProperty("_doubleJumpBtn").objectReferenceValue = btnDJ;
+            hudSo.FindProperty("_doubleJumpText").objectReferenceValue = txtDJ;
+
+            hudSo.FindProperty("_cloneYieldBtn").objectReferenceValue = btnYield;
+            hudSo.FindProperty("_cloneYieldText").objectReferenceValue = txtYield;
 
             hudSo.FindProperty("_prestigeBtn").objectReferenceValue = btnPrest;
             hudSo.FindProperty("_prestigeBtnText").objectReferenceValue = txtPrest;
@@ -740,7 +763,7 @@ namespace IncrementalShooter.Editor
             rect.sizeDelta = size;
 
             Image img = panel.AddComponent<Image>();
-            img.color = new Color(0.08f, 0.1f, 0.13f, 0.9f);
+            img.color = new Color(0.08f, 0.1f, 0.13f, 0.92f);
             return panel;
         }
 
@@ -778,7 +801,7 @@ namespace IncrementalShooter.Editor
             cb.disabledColor = new Color(0.2f, 0.2f, 0.22f, 0.6f);
             btn.colors = cb;
 
-            TMP_Text txt = CreateUIText(btnObj.transform, "Label", label, 18f, TextAlignmentOptions.Center, Vector2.zero, size - new Vector2(10f, 10f));
+            TMP_Text txt = CreateUIText(btnObj.transform, "Label", label, 17f, TextAlignmentOptions.Center, Vector2.zero, size - new Vector2(10f, 10f));
             txt.fontStyle = FontStyles.Bold;
 
             return (btn, txt);

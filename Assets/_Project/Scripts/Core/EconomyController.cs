@@ -219,6 +219,108 @@ namespace IncrementalShooter.Core
                 _state.turretsOwned,
                 PrestigeMultiplier,
                 clicksPerSec);
+
+        // =====================================================================
+        //  IGTAP / SPEEDRUN & KLON SİSTEMİ
+        // =====================================================================
+
+        public event Action<float> OnBestTimeUpdated;
+
+        /// <summary>Yeni klon satın alma maliyeti.</summary>
+        public double GetCloneBuyCost()
+        {
+            int bought = Mathf.Max(0, _state.cloneCount - 1);
+            return 50.0 * Math.Pow(1.65, bought);
+        }
+
+        public bool TryBuyClone()
+        {
+            if (_state.cloneCount >= 20) return false;
+            double cost = GetCloneBuyCost();
+            if (!TrySpendGold(cost)) return false;
+
+            _state.cloneCount++;
+            OnUpgradePurchased?.Invoke(UpgradeType.CloneBuy, _state.cloneCount);
+            return true;
+        }
+
+        /// <summary>Oyuncu hareket hızı yükseltme maliyeti.</summary>
+        public double GetSpeedUpgradeCost()
+        {
+            return 30.0 * Math.Pow(1.35, _state.speedUpgradeLevel);
+        }
+
+        public bool TryUpgradeSpeed()
+        {
+            double cost = GetSpeedUpgradeCost();
+            if (!TrySpendGold(cost)) return false;
+
+            _state.speedUpgradeLevel++;
+            OnUpgradePurchased?.Invoke(UpgradeType.PlayerSpeed, _state.speedUpgradeLevel);
+            return true;
+        }
+
+        /// <summary>Çift zıplama kilit açma maliyeti.</summary>
+        public double GetDoubleJumpCost() => 150.0;
+
+        public bool TryUnlockDoubleJump()
+        {
+            if (_state.doubleJumpUnlocked) return false;
+            double cost = GetDoubleJumpCost();
+            if (!TrySpendGold(cost)) return false;
+
+            _state.doubleJumpUnlocked = true;
+            OnUpgradePurchased?.Invoke(UpgradeType.DoubleJump, 1);
+            return true;
+        }
+
+        /// <summary>Klon altın verimi yükseltme maliyeti.</summary>
+        public double GetCloneYieldCost()
+        {
+            return 45.0 * Math.Pow(1.30, _state.cloneYieldLevel);
+        }
+
+        public bool TryUpgradeCloneYield()
+        {
+            double cost = GetCloneYieldCost();
+            if (!TrySpendGold(cost)) return false;
+
+            _state.cloneYieldLevel++;
+            OnUpgradePurchased?.Invoke(UpgradeType.CloneYield, _state.cloneYieldLevel);
+            return true;
+        }
+
+        /// <summary>Klonların tur başına çarpanı.</summary>
+        public double GetCloneYieldMultiplier()
+        {
+            return (1.0 + _state.cloneYieldLevel * 0.25) * PrestigeMultiplier;
+        }
+
+        /// <summary>Parkur tamamlandığında veya klon tur attığında verilen ödül.</summary>
+        public double GetRoomClearReward()
+        {
+            return 50.0 * GetCloneYieldMultiplier();
+        }
+
+        /// <summary>Klonların saniye başına ürettiği tahmini pasif gelir (Gold/sec).</summary>
+        public double GetPassiveIncomePerSecond()
+        {
+            if (_state.bestClearTime <= 0.05f || _state.cloneCount <= 0) return 0.0;
+            return (GetRoomClearReward() * _state.cloneCount) / _state.bestClearTime;
+        }
+
+        /// <summary>Yeni bir rekor kırıldığında günceller.</summary>
+        public bool RecordRunTime(float time)
+        {
+            _state.totalSpeedrunsCompleted++;
+            if (_state.bestClearTime <= 0f || time < _state.bestClearTime)
+            {
+                _state.bestClearTime = time;
+                OnBestTimeUpdated?.Invoke(time);
+                return true; // Yeni rekor!
+            }
+            return false;
+        }
     }
 
     // ─────────────────────────────────────────────────────────────────────────
@@ -229,6 +331,10 @@ namespace IncrementalShooter.Core
         ClickDamage,
         TurretBuy,
         TurretDps,
-        TurretFireRate
+        TurretFireRate,
+        CloneBuy,
+        PlayerSpeed,
+        DoubleJump,
+        CloneYield
     }
 }
