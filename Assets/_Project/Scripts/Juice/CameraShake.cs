@@ -104,7 +104,7 @@ namespace IncrementalShooter.Juice
         {
             if (_trauma > 0f)
             {
-                // Lineer değil, üssel etki: Shake = Trauma^2 (küçük vuruşlar pürüzsüz, büyükler sert)
+                // Lineer değil, üssel etki: Shake = Trauma^2
                 float shake = _trauma * _trauma;
                 float time = Time.time * _frequency;
 
@@ -115,12 +115,11 @@ namespace IncrementalShooter.Juice
 
                 transform.localPosition = _originalLocalPos + new Vector3(offsetX, offsetY, offsetZ);
 
-                // Rotasyonel açısal sapma (Roll, Pitch, Yaw)
-                float rotX = (Mathf.PerlinNoise(_noiseSeed + 3f, time) * 2f - 1f) * _maxRotationAngle * shake;
-                float rotY = (Mathf.PerlinNoise(_noiseSeed + 4f, time) * 2f - 1f) * _maxRotationAngle * shake;
+                // Rotasyonel açısal sapma (FPS modunda pitch'i ezmemek için mevcut rotasyona eklenir)
+                float rotX = (Mathf.PerlinNoise(_noiseSeed + 3f, time) * 2f - 1f) * (_maxRotationAngle * 0.3f) * shake;
                 float rotZ = (Mathf.PerlinNoise(_noiseSeed + 5f, time) * 2f - 1f) * _maxRotationAngle * shake;
 
-                transform.localRotation = _originalLocalRot * Quaternion.Euler(rotX, rotY, rotZ);
+                transform.localRotation = transform.localRotation * Quaternion.Euler(rotX, 0f, rotZ);
 
                 // Travmayı zamanla söndür
                 _trauma = Mathf.Clamp01(_trauma - Time.deltaTime * _traumaDecay);
@@ -128,7 +127,7 @@ namespace IncrementalShooter.Juice
             else
             {
                 transform.localPosition = _originalLocalPos;
-                transform.localRotation = _originalLocalRot;
+                // localRotation'ı ezmiyoruz, FirstPersonController dikey pitch'i yönetir
             }
         }
     }

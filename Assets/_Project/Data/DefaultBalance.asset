@@ -1,0 +1,42 @@
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!114 &11400000
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 0}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 5179069b29c4f764d918aac536220cf0, type: 3}
+  m_Name: DefaultBalance
+  m_EditorClassIdentifier: Assembly-CSharp::IncrementalShooter.Data.GameBalanceData
+  baseHealth: 100
+  healthMultiplier: 1.35
+  armorPhaseThresholds:
+  - 0.75
+  - 0.5
+  - 0.25
+  baseClickDamage: 6
+  clickDamagePerUpgrade: 3
+  baseCritChance: 0.05
+  baseCritMultiplier: 2.5
+  clickCooldown: 0.12
+  baseTurretDps: 4
+  turretDpsMultiplier: 1.25
+  baseTurretFireRate: 2
+  turretFireRatePerUpgrade: 0.15
+  maxTurrets: 6
+  baseClickUpgradeCost: 15
+  clickUpgradeCostMultiplier: 1.2
+  baseTurretBuyCost: 40
+  turretBuyCostMultiplier: 1.5
+  baseTurretUpgradeCost: 30
+  turretUpgradeCostMultiplier: 1.22
+  baseGoldReward: 25
+  goldRewardMultiplier: 1.3
+  goldPerHit: 1
+  prestigeUnlockLevel: 10
+  basePrestigeMultiplier: 1.5
+  prestigeGrowthRate: 0.5

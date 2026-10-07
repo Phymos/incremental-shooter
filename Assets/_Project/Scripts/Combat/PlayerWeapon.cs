@@ -35,11 +35,16 @@ namespace IncrementalShooter.Combat
         [Tooltip("Sol tık basılı tutulduğunda sürekli ateş etsin mi?")]
         [SerializeField] private bool _autoFire = true;
 
+        [Tooltip("FPS modunda ekran ortasındaki crosshair'den mi ateş edilsin?")]
+        [SerializeField] private bool _useScreenCenter = true;
+
         [Tooltip("Raycast için hedef katmanları (varsayılan: Default + Weakspots).")]
         [SerializeField] private LayerMask _hitLayers = ~0;
 
         [Tooltip("Maksimum ateş menzili.")]
         [SerializeField] private float _maxRange = 100f;
+
+        public bool IsFiringBlocked { get; set; } = false;
 
         [Header("── Juiciness / Silah Tepmesi (Recoil) ──")]
         [Tooltip("Ateş anında silahın geriye kayma mesafesi.")]
@@ -85,6 +90,14 @@ namespace IncrementalShooter.Combat
 
         private void HandleInput()
         {
+            if (IsFiringBlocked) return;
+
+            if (UnityEngine.EventSystems.EventSystem.current != null &&
+                UnityEngine.EventSystems.EventSystem.current.IsPointerOverGameObject())
+            {
+                return;
+            }
+
             if (GameManager.Instance != null && GameManager.Instance.CurrentState != GameState.Playing)
             {
                 return;
@@ -126,15 +139,19 @@ namespace IncrementalShooter.Combat
         {
             _lastFireTime = Time.time;
 
-            Vector2 screenPos = Vector2.zero;
-#if ENABLE_INPUT_SYSTEM
-            if (Mouse.current != null)
+            Vector2 screenPos;
+            if (_useScreenCenter || Cursor.lockState == CursorLockMode.Locked)
             {
-                screenPos = Mouse.current.position.ReadValue();
+                screenPos = new Vector2(Screen.width * 0.5f, Screen.height * 0.5f);
             }
+            else
+            {
+#if ENABLE_INPUT_SYSTEM
+                screenPos = Mouse.current != null ? Mouse.current.position.ReadValue() : (Vector2)Input.mousePosition;
 #else
-            screenPos = Input.mousePosition;
+                screenPos = Input.mousePosition;
 #endif
+            }
 
             Ray ray = _mainCamera != null
                 ? _mainCamera.ScreenPointToRay(screenPos)

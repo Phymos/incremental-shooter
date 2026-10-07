@@ -71,8 +71,20 @@ namespace IncrementalShooter.Core
         {
             if (_balanceData == null)
             {
-                UnityEngine.Debug.LogError("[GameManager] GameBalanceData atanmadı! Lütfen Inspector'da atayınız.");
-                return;
+#if UNITY_EDITOR
+                string[] guids = UnityEditor.AssetDatabase.FindAssets("t:GameBalanceData");
+                if (guids.Length > 0)
+                {
+                    string path = UnityEditor.AssetDatabase.GUIDToAssetPath(guids[0]);
+                    _balanceData = UnityEditor.AssetDatabase.LoadAssetAtPath<GameBalanceData>(path);
+                }
+#endif
+            }
+
+            if (_balanceData == null)
+            {
+                UnityEngine.Debug.LogWarning("[GameManager] GameBalanceData bulunamadı, varsayılan denge nesnesi oluşturuldu.");
+                _balanceData = ScriptableObject.CreateInstance<GameBalanceData>();
             }
 
             // Aşama 5'te SaveSystem burayı yüklenmiş durum ile doldurabilir.
@@ -94,7 +106,10 @@ namespace IncrementalShooter.Core
         public void NotifyTargetDefeated()
         {
             SetGameState(GameState.TargetRespawning);
-            _economyController.OnTargetDestroyed();
+            if (_economyController != null)
+            {
+                _economyController.OnTargetDestroyed();
+            }
         }
 
         /// <summary>

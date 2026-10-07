@@ -64,13 +64,13 @@ namespace IncrementalShooter.Juice
 
             if (info.IsWeakspot)
             {
-                _tmpText.text = $"🎯 {formattedAmount}";
+                _tmpText.text = $"WEAK! {formattedAmount}";
                 chosenColor = _weakspotColor;
                 fontScaleMod = 1.35f;
             }
             else if (info.IsCritical)
             {
-                _tmpText.text = $"★ {formattedAmount}!";
+                _tmpText.text = $"CRIT! {formattedAmount}";
                 chosenColor = _critColor;
                 fontScaleMod = 1.25f;
             }

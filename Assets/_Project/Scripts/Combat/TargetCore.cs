@@ -126,16 +126,15 @@ namespace IncrementalShooter.Combat
             OnDamageReceived?.Invoke(damageInfo);
             OnHealthChanged?.Invoke(_currentHealth, _maxHealth, HealthRatio);
 
-            // Juice efektleri: Flash ve Punch-scale
-            TriggerHitJuice();
-
-            // Zırh aşama kontrolü
-            CheckArmorPhases();
-
-            // Ölüm kontrolü
+            // Ölüm veya vuruş tepkisi kontrolü
             if (_currentHealth <= 0)
             {
                 Die();
+            }
+            else
+            {
+                TriggerHitJuice();
+                CheckArmorPhases();
             }
         }
 
@@ -235,18 +234,38 @@ namespace IncrementalShooter.Combat
 
         private void Die()
         {
+            if (!_isAlive) return;
             _isAlive = false;
 
-            if (_mainCollider != null) _mainCollider.enabled = false;
-
-            OnTargetDestroyed?.Invoke();
-
-            if (GameManager.Instance != null)
+            if (_punchCoroutine != null)
             {
-                GameManager.Instance.NotifyTargetDefeated();
+                StopCoroutine(_punchCoroutine);
+                _punchCoroutine = null;
             }
 
+            // Çarpışmaları kapat
+            var colliders = GetComponentsInChildren<Collider>();
+            for (int i = 0; i < colliders.Length; i++)
+            {
+                if (colliders[i] != null) colliders[i].enabled = false;
+            }
+
+            // Yeniden doğma sürecini başlat
             StartCoroutine(RespawnRoutine());
+
+            try
+            {
+                OnTargetDestroyed?.Invoke();
+
+                if (GameManager.Instance != null)
+                {
+                    GameManager.Instance.NotifyTargetDefeated();
+                }
+            }
+            catch (Exception ex)
+            {
+                UnityEngine.Debug.LogError($"[TargetCore] Hedef patlama bildiriminde hata: {ex.Message}");
+            }
         }
 
         private IEnumerator RespawnRoutine()
@@ -271,7 +290,12 @@ namespace IncrementalShooter.Combat
             // Yeni seviyeye göre canı ve durumları sıfırla
             InitializeHealth();
 
-            if (_mainCollider != null) _mainCollider.enabled = true;
+            // Tüm collider'ları tekrar aç
+            var colliders = GetComponentsInChildren<Collider>();
+            for (int i = 0; i < colliders.Length; i++)
+            {
+                if (colliders[i] != null) colliders[i].enabled = true;
+            }
 
             // Büyüyerek geri gelme (Pop-in)
             elapsed = 0f;
